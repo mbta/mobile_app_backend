@@ -87,7 +87,7 @@ defmodule MobileAppBackend.MixProject do
       {:phoenix_live_view, "~> 1.2.0"},
       {:phoenix, "~> 1.8.0"},
       {:polyline, "~> 1.4", only: :test},
-      {:postgrex, "~> 0.22"},
+      {:postgrex, "~> 0.23"},
       {:req, "~> 0.7"},
       {:sentry, "~> 14.0"},
       {:server_sent_event_stage, "~> 1.2"},
