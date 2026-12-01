@@ -561,7 +561,7 @@ defmodule MobileAppBackend.Notifications.SchedulerTest do
   end
 
   test "sends notifications preminders starting less than a day in the future" do
-    now = DateTime.now!("America/New_York")
+    now = ~B[2026-07-31 10:00:00]
 
     alert =
       build(:alert,
@@ -593,7 +593,11 @@ defmodule MobileAppBackend.Notifications.SchedulerTest do
 
     start_link_supervised!(Store.Alerts)
     Store.Alerts.process_reset([alert], [])
-    {:ok, _} = perform_job(MobileAppBackend.Notifications.Scheduler, %{})
+
+    {:ok, _} =
+      perform_job(MobileAppBackend.Notifications.Scheduler, %{
+        "now" => "2026-07-31T10:00:00-04:00"
+      })
 
     assert_enqueued(
       worker: Notifications.Deliverer,
