@@ -297,5 +297,41 @@ defmodule MBTAV3API.VehicleTest do
 
     assert %Vehicle{decoration: :googly_eyes} =
              Vehicle.parse!(%JsonApi.Item{id: "1035", attributes: required_attributes})
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{id: "y1981", attributes: required_attributes})
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{id: "y2027", attributes: required_attributes})
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{
+               id: "G-1",
+               attributes: Map.put(required_attributes, "carriages", [%{"label" => "3875"}])
+             })
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{
+               id: "G-1",
+               attributes: Map.put(required_attributes, "carriages", [%{"label" => "3704"}])
+             })
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{
+               id: "B-1",
+               attributes: Map.put(required_attributes, "carriages", [%{"label" => "0700"}])
+             })
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{
+               id: "O-1",
+               attributes: Map.put(required_attributes, "carriages", [%{"label" => "1502"}])
+             })
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{
+               id: "R-1",
+               attributes: Map.put(required_attributes, "carriages", [%{"label" => "1941"}])
+             })
   end
 end

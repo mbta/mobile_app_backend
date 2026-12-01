@@ -41,7 +41,7 @@ defmodule MBTAV3API.Vehicle do
     :no_data_available
   )
 
-  @type decoration :: :pride | :googly_eyes
+  @type decoration :: :pride | :googly_eyes | :winter_holiday
 
   @derive Jason.Encoder
   defstruct [
@@ -130,6 +130,10 @@ defmodule MBTAV3API.Vehicle do
   defp parse_decoration("y1833", _), do: :pride
   # bus 1843 will always have vehicle ID y1843
   defp parse_decoration("y1843", _), do: :pride
+  # bus 1981 will always have vehicle ID y1981
+  defp parse_decoration("y1981", _), do: :winter_holiday
+  # bus 2027 will always have vehicle ID y2027
+  defp parse_decoration("y2027", _), do: :winter_holiday
   # CR locomotive 1035 will always have vehicle ID 1035
   defp parse_decoration("1035", _), do: :googly_eyes
 
@@ -142,7 +146,35 @@ defmodule MBTAV3API.Vehicle do
       cond do
         label == "3706" -> :pride
         label in ["3639", "3864", "3909", "3918"] -> :googly_eyes
+        label in ["3875", "3704"] -> :winter_holiday
         true -> nil
+      end
+    end)
+  end
+
+  # Blue Line vehicles will always have vehicle ID B-1234
+  defp parse_decoration("B-" <> _, carriages) do
+    Enum.find_value(carriages, fn %Carriage{label: label} ->
+      if label in ["0700", "0701", "0714", "0715", "0762", "0763"] do
+        :winter_holiday
+      end
+    end)
+  end
+
+  # Orange Line vehicles will always have vehicle ID O-1234
+  defp parse_decoration("O-" <> _, carriages) do
+    Enum.find_value(carriages, fn %Carriage{label: label} ->
+      if label in ["1462", "1463", "1502", "1503", "1410", "1411"] do
+        :winter_holiday
+      end
+    end)
+  end
+
+  # Red Line vehicles will always have vehicle ID R-1234
+  defp parse_decoration("R-" <> _, carriages) do
+    Enum.find_value(carriages, fn %Carriage{label: label} ->
+      if label in ["1962", "1963", "1938", "1939", "1940", "1941"] do
+        :winter_holiday
       end
     end)
   end
