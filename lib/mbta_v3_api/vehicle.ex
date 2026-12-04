@@ -125,22 +125,24 @@ defmodule MBTAV3API.Vehicle do
   defp parse_optional_occupancy(status), do: parse_occupancy_status(status)
 
   @spec parse_decoration(String.t(), nonempty_list(Carriage.t()) | nil) :: decoration() | nil
+
+  # Bus (IDs like "y####")
   defp parse_decoration(id, carriages)
-  # bus 1833 will always have vehicle ID y1833
   defp parse_decoration("y1833", _), do: :pride
-  # bus 1843 will always have vehicle ID y1843
   defp parse_decoration("y1843", _), do: :pride
-  # bus 1981 will always have vehicle ID y1981
   defp parse_decoration("y1981", _), do: :winter_holiday
-  # bus 2027 will always have vehicle ID y2027
   defp parse_decoration("y2027", _), do: :winter_holiday
-  # CR locomotive 1035 will always have vehicle ID 1035
-  defp parse_decoration("1035", _), do: :googly_eyes
+
+  # CR (IDs like "####")
+  # CR locomotive IDs are not currently represented in the data, the trailing control car's ID is used instead
+  # Control car used for the holiday trains because the entire consist is decorated, and will likely not be split up
+  defp parse_decoration("1800", _), do: :winter_holiday
+  defp parse_decoration("1801", _), do: :winter_holiday
 
   # if carriages are nil and the vehicle id doesn't match a special case, return nil
   defp parse_decoration(_, nil), do: nil
 
-  # light rail vehicles will always have vehicle ID G-12345
+  # Green Line (IDs like "G-#####", carriage labels like "####")
   defp parse_decoration("G-" <> _, carriages) do
     Enum.find_value(carriages, fn %Carriage{label: label} ->
       cond do
@@ -152,7 +154,7 @@ defmodule MBTAV3API.Vehicle do
     end)
   end
 
-  # Blue Line vehicles will always have vehicle ID B-1234
+  # Blue Line (IDs like "B-548XXXXX", carriage labels like "####")
   defp parse_decoration("B-" <> _, carriages) do
     Enum.find_value(carriages, fn %Carriage{label: label} ->
       if label in ["0700", "0701", "0714", "0715", "0762", "0763"] do
@@ -161,7 +163,7 @@ defmodule MBTAV3API.Vehicle do
     end)
   end
 
-  # Orange Line vehicles will always have vehicle ID O-1234
+  # Orange Line (IDs like "O-548XXXXX", carriage labels like "####")
   defp parse_decoration("O-" <> _, carriages) do
     Enum.find_value(carriages, fn %Carriage{label: label} ->
       if label in ["1462", "1463", "1502", "1503", "1410", "1411"] do
@@ -170,7 +172,7 @@ defmodule MBTAV3API.Vehicle do
     end)
   end
 
-  # Red Line vehicles will always have vehicle ID R-1234
+  # Red Line (IDs like "R-548XXXXX", carriage labels like "####")
   defp parse_decoration("R-" <> _, carriages) do
     Enum.find_value(carriages, fn %Carriage{label: label} ->
       if label in ["1962", "1963", "1938", "1939", "1940", "1941"] do

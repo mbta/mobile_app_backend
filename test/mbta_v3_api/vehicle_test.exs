@@ -295,8 +295,11 @@ defmodule MBTAV3API.VehicleTest do
                attributes: Map.put(required_attributes, "carriages", [%{"label" => "3918"}])
              })
 
-    assert %Vehicle{decoration: :googly_eyes} =
-             Vehicle.parse!(%JsonApi.Item{id: "1035", attributes: required_attributes})
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{id: "1800", attributes: required_attributes})
+
+    assert %Vehicle{decoration: :winter_holiday} =
+             Vehicle.parse!(%JsonApi.Item{id: "1801", attributes: required_attributes})
 
     assert %Vehicle{decoration: :winter_holiday} =
              Vehicle.parse!(%JsonApi.Item{id: "y1981", attributes: required_attributes})
