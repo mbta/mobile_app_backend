@@ -48,7 +48,7 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPruner do
 
   defp delete_invalid_token_user(result, user) do
     if FCM.invalid_token?(result) do
-      case Repo.delete(user) do
+      case Repo.delete(user, allow_stale: true) do
         {:ok, _user} -> 1
         {:error, _changeset} -> 0
       end
