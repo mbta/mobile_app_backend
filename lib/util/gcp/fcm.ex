@@ -95,10 +95,10 @@ defmodule Util.GCP.FCM do
   @spec invalid_token?({:ok, Req.Response.t()} | {:error, Exception.t()}) :: boolean()
   def invalid_token?(result)
 
-  # if an FCM token is deleted, it won’t be recreated later, so prune the user now
+  # FCM token is deleted
   def invalid_token?({:ok, %Req.Response{status: 404}}), do: true
 
-  # if we get a 410 status code from APNs, the token is no longer registered and should be pruned
+  # FCM token is no longer registered
   def invalid_token?({:ok, %Req.Response{status: 400, body: body}}) do
     apns_unregistered_410?(body)
   end
