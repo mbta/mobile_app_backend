@@ -8,7 +8,10 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPruner do
   For more accurate user stats reporting, this worker proactively deletes user records
   that have an FCM Token and fail due to an invalid token.
   """
-  use Oban.Worker, max_attempts: 1
+  use Oban.Worker,
+    unique: [fields: [:worker], period: :infinity, states: :incomplete],
+    max_attempts: 1
+
   import Ecto.Query
   require Logger
   alias MobileAppBackend.Notifications.GCPToken
