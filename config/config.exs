@@ -75,7 +75,7 @@ config :mobile_app_backend, Oban,
      crontab: [
        {"@daily", MobileAppBackend.Notifications.DeliveredNotificationPruner},
        {"* * * * *", MobileAppBackend.Notifications.Scheduler},
-       {"@hourly", MobileAppBackend.Notifications.FcmTokenUserPruner},
+       {"30 * * * *", MobileAppBackend.Notifications.FcmTokenUserPruner},
        {"@hourly", MobileAppBackend.Notifications.StatsReporter}
      ],
      timezone: "America/New_York"},
