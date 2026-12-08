@@ -91,4 +91,29 @@ defmodule Util.GCP.FCM do
       max_retries: 1
     )
   end
+
+  @spec invalid_token?({:ok, Req.Response.t()} | {:error, Exception.t()}) :: boolean()
+  def invalid_token?(result)
+
+  # if an FCM token is deleted, it won’t be recreated later, so prune the user now
+  def invalid_token?({:ok, %Req.Response{status: 404}}), do: true
+
+  # if we get a 410 status code from APNs, the token is no longer registered and should be pruned
+  def invalid_token?({:ok, %Req.Response{status: 400, body: body}}) do
+    apns_unregistered_410?(body)
+  end
+
+  def invalid_token?(_), do: false
+
+  defp apns_unregistered_410?(%{"error" => %{"details" => details}}) when is_list(details) do
+    Enum.any?(details, fn
+      %{"@type" => "type.googleapis.com/google.firebase.fcm.v1.ApnsError", "statusCode" => 410} ->
+        true
+
+      _ ->
+        false
+    end)
+  end
+
+  defp apns_unregistered_410?(_), do: false
 end
