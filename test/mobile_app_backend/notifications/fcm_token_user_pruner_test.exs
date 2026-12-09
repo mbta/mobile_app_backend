@@ -51,6 +51,23 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPrunerTest do
     assert Repo.get(User, invalid_token_user.id) == nil
     assert Repo.get!(User, valid_token_user.id)
     assert Repo.get!(User, tokenless_user.id)
-    assert log =~ "pruned fcm_token_count_deleted=1 fcm_token_count_checked=2"
+    assert log =~ "fcm_token_count_deleted=1 fcm_token_count_checked=2"
+  end
+
+  test "respects the max_to_prune limit" do
+    NotificationsFactory.insert(:user_with_old_token)
+    NotificationsFactory.insert(:user_with_old_token)
+
+    Req.Test.expect(Util.GCP, 1, fn conn ->
+      Plug.Conn.put_status(conn, :not_found) |> Req.Test.json(%{})
+    end)
+
+    log =
+      capture_log([level: :info], fn ->
+        assert :ok = perform_job(FcmTokenUserPruner, %{"max_to_prune" => 1})
+      end)
+
+    assert Repo.all(User) |> Enum.count() == 1
+    assert log =~ "fcm_token_count_deleted=1"
   end
 end

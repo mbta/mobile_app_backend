@@ -22,13 +22,15 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPruner do
   @fcm_project Application.compile_env!(:mobile_app_backend, [Util.GCP.FCM, :project])
 
   @impl Oban.Worker
-  def perform(%Oban.Job{}) do
+  def perform(%Oban.Job{args: args}) do
+    max_to_prune = Map.get(args, "max_to_prune", 250)
+
     fcm_token_users = Repo.all(from u in User, where: not is_nil(u.fcm_token))
 
     gcp_token = GCPToken.get_token()
 
     counts =
-      Enum.reduce(fcm_token_users, {0, 0}, fn user, {acc_deleted, acc_checked} ->
+      Enum.reduce_while(fcm_token_users, {0, 0}, fn user, {acc_deleted, acc_checked} ->
         result =
           FCM.send(
             gcp_token,
@@ -40,12 +42,18 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPruner do
           )
 
         deleted_user? = delete_invalid_token_user(result, user)
+        acc_deleted = acc_deleted + deleted_user?
 
-        {acc_deleted + deleted_user?, acc_checked + 1}
+        if acc_deleted >= max_to_prune do
+          Logger.info("Deleted #{acc_deleted} invalid FCM token users so far")
+          {:halt, {acc_deleted, acc_checked + 1}}
+        else
+          {:cont, {acc_deleted, acc_checked + 1}}
+        end
       end)
 
     Logger.info(
-      "#{__MODULE__} pruned fcm_token_count_deleted=#{elem(counts, 0)} fcm_token_count_checked=#{elem(counts, 1)}"
+      "#{__MODULE__} fcm_token_count_deleted=#{elem(counts, 0)} fcm_token_count_checked=#{elem(counts, 1)}"
     )
   end
 
