@@ -75,6 +75,7 @@ config :mobile_app_backend, Oban,
      crontab: [
        {"@daily", MobileAppBackend.Notifications.DeliveredNotificationPruner},
        {"* * * * *", MobileAppBackend.Notifications.Scheduler},
+       {"30 * * * *", MobileAppBackend.Notifications.FcmTokenUserPruner},
        {"@hourly", MobileAppBackend.Notifications.StatsReporter}
      ],
      timezone: "America/New_York"},
@@ -91,6 +92,8 @@ config :mobile_app_backend, :logger, [
      config: %{metadata: :all}
    }}
 ]
+
+config :mobile_app_backend, Util.GCP.FCM, project: "projects/mbta-app-c574d"
 
 config :gettext, plural_forms: MobileAppBackend.Gettext.Plural
 
