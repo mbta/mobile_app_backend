@@ -15,6 +15,7 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPruner do
   import Ecto.Query
   require Logger
   alias MobileAppBackend.Notifications.GCPToken
+  alias MobileAppBackend.Notifications.Subscription
   alias MobileAppBackend.Repo
   alias MobileAppBackend.User
   alias Util.GCP.FCM
@@ -25,7 +26,14 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPruner do
   def perform(%Oban.Job{args: args}) do
     max_to_prune = Map.get(args, "max_to_prune", 250)
 
-    fcm_token_users = Repo.all(from u in User, where: not is_nil(u.fcm_token))
+    fcm_token_users =
+      Repo.all(
+        from u in User,
+          join: s in Subscription,
+          on: s.user_id == u.id,
+          where: not is_nil(u.fcm_token),
+          distinct: u.id
+      )
 
     gcp_token = GCPToken.get_token()
 
