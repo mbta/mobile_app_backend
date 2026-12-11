@@ -20,7 +20,7 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPrunerTest do
 
   setup {Req.Test, :verify_on_exit!}
 
-  test "deletes users with invalid FCM tokens and leaves valid and tokenless users" do
+  test "checks subscribed users with FCM tokens once and deletes only invalid tokens" do
     invalid_token_user =
       NotificationsFactory.insert(:user_with_old_token, fcm_token: "invalid-token")
 
@@ -28,6 +28,13 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPrunerTest do
       NotificationsFactory.insert(:user_with_old_token, fcm_token: "valid-token")
 
     tokenless_user = NotificationsFactory.insert(:user)
+
+    unsubscribed_user =
+      NotificationsFactory.insert(:user_with_old_token, fcm_token: "unsubscribed-token")
+
+    NotificationsFactory.insert(:notification_subscription, user_id: invalid_token_user.id)
+    NotificationsFactory.insert_list(2, :notification_subscription, user_id: valid_token_user.id)
+    NotificationsFactory.insert(:notification_subscription, user_id: tokenless_user.id)
 
     Req.Test.expect(Util.GCP, 2, fn conn ->
       assert conn.method == "POST"
@@ -51,12 +58,16 @@ defmodule MobileAppBackend.Notifications.FcmTokenUserPrunerTest do
     assert Repo.get(User, invalid_token_user.id) == nil
     assert Repo.get!(User, valid_token_user.id)
     assert Repo.get!(User, tokenless_user.id)
+    assert Repo.get!(User, unsubscribed_user.id)
     assert log =~ "fcm_token_count_deleted=1 fcm_token_count_checked=2"
   end
 
   test "respects the max_to_prune limit" do
-    NotificationsFactory.insert(:user_with_old_token)
-    NotificationsFactory.insert(:user_with_old_token)
+    users = NotificationsFactory.insert_list(2, :user_with_old_token)
+
+    for user <- users do
+      NotificationsFactory.insert(:notification_subscription, user_id: user.id)
+    end
 
     Req.Test.expect(Util.GCP, 1, fn conn ->
       Plug.Conn.put_status(conn, :not_found) |> Req.Test.json(%{})
