@@ -55,7 +55,7 @@ defmodule MobileAppBackend.MixProject do
       {:credo, "~> 1.7", only: [:dev, :test]},
       {:decorator, "~> 1.4"},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:diskusage_logger, "~> 0.2", only: :prod},
+      {:diskusage_logger, "~> 2.0", only: :prod},
       {:dns_cluster, "~> 0.3.0"},
       {:ecto_sql, "~> 3.0"},
       {:ecto_psql_extras, "~> 0.6"},
