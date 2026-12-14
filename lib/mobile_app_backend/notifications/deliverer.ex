@@ -7,7 +7,7 @@ defmodule MobileAppBackend.Notifications.Deliverer do
   alias MobileAppBackend.User
   alias Util.GCP.FCM
 
-  @fcm_project "projects/mbta-app-c574d"
+  @fcm_project Application.compile_env!(:mobile_app_backend, [Util.GCP.FCM, :project])
 
   @impl true
   def perform(%Oban.Job{
@@ -205,17 +205,15 @@ defmodule MobileAppBackend.Notifications.Deliverer do
     end
   end
 
-  # if an FCM token is deleted, it won’t be recreated later, so prune the user now
-  defp handle_fcm_response({:ok, %Req.Response{status: 404}}, user), do: delete_user(user)
-
-  # if we get a 410 status code from APNs, the token is no longer registered and should be pruned
-  defp handle_fcm_response({:ok, %Req.Response{status: 400, body: body}} = result, user) do
-    if apns_unregistered_410?(body),
-      do: delete_user(user),
-      else: handle_fcm_response(result, user)
+  defp handle_fcm_response(result, user) do
+    if Util.GCP.FCM.invalid_token?(result) do
+      delete_user(user)
+    else
+      handle_fcm_error(result)
+    end
   end
 
-  defp handle_fcm_response(result, _user) do
+  defp handle_fcm_error(result) do
     error =
       case result do
         {:ok, %Req.Response{status: status, body: body}} ->
@@ -240,16 +238,4 @@ defmodule MobileAppBackend.Notifications.Deliverer do
         :error
     end
   end
-
-  defp apns_unregistered_410?(%{"error" => %{"details" => details}}) when is_list(details) do
-    Enum.any?(details, fn
-      %{"@type" => "type.googleapis.com/google.firebase.fcm.v1.ApnsError", "statusCode" => 410} ->
-        true
-
-      _ ->
-        false
-    end)
-  end
-
-  defp apns_unregistered_410?(_), do: false
 end

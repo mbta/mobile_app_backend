@@ -41,7 +41,7 @@ defmodule MBTAV3API.Vehicle do
     :no_data_available
   )
 
-  @type decoration :: :pride | :googly_eyes
+  @type decoration :: :pride | :googly_eyes | :winter_holiday
 
   @derive Jason.Encoder
   defstruct [
@@ -125,24 +125,58 @@ defmodule MBTAV3API.Vehicle do
   defp parse_optional_occupancy(status), do: parse_occupancy_status(status)
 
   @spec parse_decoration(String.t(), nonempty_list(Carriage.t()) | nil) :: decoration() | nil
+
+  # Bus (IDs like "y####")
   defp parse_decoration(id, carriages)
-  # bus 1833 will always have vehicle ID y1833
   defp parse_decoration("y1833", _), do: :pride
-  # bus 1843 will always have vehicle ID y1843
   defp parse_decoration("y1843", _), do: :pride
-  # CR locomotive 1035 will always have vehicle ID 1035
-  defp parse_decoration("1035", _), do: :googly_eyes
+  defp parse_decoration("y1981", _), do: :winter_holiday
+  defp parse_decoration("y2027", _), do: :winter_holiday
+
+  # CR (IDs like "####")
+  # CR locomotive IDs are not currently represented in the data, the trailing control car's ID is used instead
+  # Control car used for the holiday trains because the entire consist is decorated, and will likely not be split up
+  defp parse_decoration("1800", _), do: :winter_holiday
+  defp parse_decoration("1801", _), do: :winter_holiday
 
   # if carriages are nil and the vehicle id doesn't match a special case, return nil
   defp parse_decoration(_, nil), do: nil
 
-  # light rail vehicles will always have vehicle ID G-12345
+  # Green Line (IDs like "G-#####", carriage labels like "####")
   defp parse_decoration("G-" <> _, carriages) do
     Enum.find_value(carriages, fn %Carriage{label: label} ->
       cond do
         label == "3706" -> :pride
         label in ["3639", "3864", "3909", "3918"] -> :googly_eyes
+        label in ["3875", "3704"] -> :winter_holiday
         true -> nil
+      end
+    end)
+  end
+
+  # Blue Line (IDs like "B-548XXXXX", carriage labels like "####")
+  defp parse_decoration("B-" <> _, carriages) do
+    Enum.find_value(carriages, fn %Carriage{label: label} ->
+      if label in ["0700", "0701", "0714", "0715", "0762", "0763"] do
+        :winter_holiday
+      end
+    end)
+  end
+
+  # Orange Line (IDs like "O-548XXXXX", carriage labels like "####")
+  defp parse_decoration("O-" <> _, carriages) do
+    Enum.find_value(carriages, fn %Carriage{label: label} ->
+      if label in ["1462", "1463", "1502", "1503", "1410", "1411"] do
+        :winter_holiday
+      end
+    end)
+  end
+
+  # Red Line (IDs like "R-548XXXXX", carriage labels like "####")
+  defp parse_decoration("R-" <> _, carriages) do
+    Enum.find_value(carriages, fn %Carriage{label: label} ->
+      if label in ["1962", "1963", "1938", "1939", "1940", "1941"] do
+        :winter_holiday
       end
     end)
   end
