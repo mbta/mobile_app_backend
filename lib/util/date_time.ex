@@ -2,13 +2,33 @@ defmodule Util.DateTime do
   @doc """
   Parses a value as an `America/New_York` datetime.
 
+  Accepts timestamps with no seconds listed for compatibility with annoying Kotlin default behavior.
+
   ## Examples
 
       iex> Util.DateTime.parse_datetime!("2024-02-02T10:45:52-05:00")
       #DateTime<2024-02-02 10:45:52-05:00 EST America/New_York>
+
+      iex> Util.DateTime.parse_datetime!("2026-12-14T15:41-05:00")
+      #DateTime<2026-12-14 15:41:00-05:00 EST America/New_York>
+      iex> Util.DateTime.parse_datetime!("2026-12-14T15:41-07:00")
+      #DateTime<2026-12-14 17:41:00-05:00 EST America/New_York>
+      iex> Util.DateTime.parse_datetime!("2026-12-14T15:41+02:00")
+      #DateTime<2026-12-14 08:41:00-05:00 EST America/New_York>
+      iex> Util.DateTime.parse_datetime!("2026-12-14T15:41Z")
+      #DateTime<2026-12-14 10:41:00-05:00 EST America/New_York>
   """
   @spec parse_datetime!(String.t()) :: DateTime.t()
   def parse_datetime!(data) do
+    data =
+      case Regex.named_captures(
+             ~r/^(?<leading>\d+-\d+-\d+T\d+:\d+)(?<trailing>Z|[+-]\d+:\d+)$/,
+             data
+           ) do
+        %{"leading" => leading, "trailing" => trailing} -> "#{leading}:00#{trailing}"
+        nil -> data
+      end
+
     {:ok, datetime, _} = DateTime.from_iso8601(data)
     DateTime.shift_zone!(datetime, "America/New_York")
   end
