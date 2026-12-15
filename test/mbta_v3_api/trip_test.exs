@@ -29,4 +29,28 @@ defmodule MBTAV3API.TripTest do
                }
              })
   end
+
+  test "parse!/1 includes from_trip_transfer_ids" do
+    assert %Trip{from_trip_transfer_ids: ["transfer-1", "transfer-2"]} =
+             Trip.parse!(%JsonApi.Item{
+               id: "trip-1",
+               attributes: %{"revenue_status" => "REVENUE"},
+               relationships: %{
+                 "from_trip_transfers" => [
+                   %JsonApi.Reference{type: "transfer", id: "transfer-1"},
+                   %JsonApi.Reference{type: "transfer", id: "transfer-2"}
+                 ]
+               }
+             })
+  end
+
+  test "JSON encoding omits from_trip_transfer_ids" do
+    json =
+      %Trip{id: "trip-1", from_trip_transfer_ids: ["transfer-1"]}
+      |> Jason.encode!()
+      |> Jason.decode!()
+
+    assert %{"id" => "trip-1"} = json
+    refute Map.has_key?(json, "from_trip_transfer_ids")
+  end
 end

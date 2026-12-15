@@ -25,6 +25,9 @@ defmodule MBTAV3API.Repository do
   @callback stops(JsonApi.Params.t(), Keyword.t()) ::
               {:ok, JsonApi.Response.t(MBTAV3API.Stop.t())} | {:error, term()}
 
+  @callback transfers(JsonApi.Params.t(), Keyword.t()) ::
+              {:ok, JsonApi.Response.t(MBTAV3API.Transfer.t())} | {:error, term()}
+
   @callback trips(JsonApi.Params.t(), Keyword.t()) ::
               {:ok, JsonApi.Response.t(MBTAV3API.Trip.t())} | {:error, term()}
 
@@ -77,6 +80,13 @@ defmodule MBTAV3API.Repository do
     )
   end
 
+  def transfers(params, opts \\ []) do
+    Application.get_env(:mobile_app_backend, MBTAV3API.Repository, Repository.Impl).transfers(
+      params,
+      opts
+    )
+  end
+
   def trips(params, opts \\ []) do
     Application.get_env(:mobile_app_backend, MBTAV3API.Repository, Repository.Impl).trips(
       params,
@@ -122,6 +132,10 @@ defmodule MBTAV3API.Repository.Impl do
   @impl true
   @decorate cacheable(cache: RepositoryCache, on_error: :nothing, opts: [ttl: @ttl])
   def stops(params, opts \\ []), do: all(MBTAV3API.Stop, params, opts)
+
+  @impl true
+  @decorate cacheable(cache: RepositoryCache, on_error: :nothing, opts: [ttl: @ttl])
+  def transfers(params, opts \\ []), do: all(MBTAV3API.Transfer, params, opts)
 
   @impl true
   def trips(params, opts \\ []),

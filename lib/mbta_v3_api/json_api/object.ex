@@ -96,6 +96,7 @@ defmodule MBTAV3API.JsonApi.Object do
     :service,
     :shape,
     :stop,
+    :transfer,
     :trip,
     :vehicle
   ]

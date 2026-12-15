@@ -4,9 +4,87 @@ defmodule MobileAppBackendWeb.ScheduleController do
 
   alias MBTAV3API.JsonApi
   alias MBTAV3API.Repository
+  alias MBTAV3API.RoutePattern
   alias MBTAV3API.Schedule
   alias MBTAV3API.Stop
+  alias MBTAV3API.Transfer
   alias MobileAppBackend.GlobalDataCache
+
+  @max_transfers 5
+
+  @typep transfer_step :: %{
+           trip: MBTAV3API.Trip.t(),
+           stop_ids: [String.t()],
+           payload: map(),
+           next_transfer: Transfer.t() | nil
+         }
+
+  @doc """
+  Returns schedules for either a trip or a set of stops, depending on the params given.
+
+  ## By trip
+
+  * `trip_id` : The trip to get schedules for
+
+  Responds with one of:
+
+  * `%{type: :schedules, schedules: [Schedule.t()], transfers: [transfer]}` when the trip has
+    schedules
+  * `%{type: :stop_ids, stop_ids: [String.t()], transfers: [transfer]}` for added trips that have
+    no schedules, using the stops of the representative trip for the trip's route pattern
+  * `%{type: :unknown}` when the stops for an added trip can't be determined
+
+  `transfers` is the ordered chain of in-seat transfers that riders can stay on the vehicle for
+  after the trip ends (see `build_transfers/3` for when the chain stops). Each transfer is
+  `%{trip: Trip.t(), transfer_stop_id: String.t()}`, plus `schedules: [Schedule.t()]` for
+  scheduled trips. For added trips, the stops of each transfer are in `trip.stop_ids`.
+
+  ## By stops
+
+  * `stop_ids` : Comma-separated stop IDs. Child stops are resolved to their parent stations
+  * `date_time` : The time to get schedules around, schedules more than an hour before this are
+    removed, except for commuter rail, ferry, and the last schedule of each route and direction
+  * `timeout` : (optional) Timeout in milliseconds for fetching multiple stops in parallel.
+    Defaults to 5000
+
+  Responds with `%{schedules: [Schedule.t()], trips: %{String.t() => Trip.t()}}`.
+
+  Both forms respond with a 500 and `%{error: "fetch_failed"}` if fetching from the V3 API fails.
+  """
+  @spec schedules(Plug.Conn.t(), map()) :: Plug.Conn.t()
+  def schedules(conn, %{"trip_id" => trip_id}) do
+    response =
+      case fetch_trip_schedules(trip_id) do
+        {:ok,
+         %{stop_ids: stop_ids, payload: %{schedules: schedules}, next_transfer: next_transfer}} ->
+          {:ok,
+           %{
+             type: :schedules,
+             schedules: schedules,
+             transfers: build_transfers(next_transfer, stop_ids, &fetch_trip_schedules/1)
+           }}
+
+        {:error, :no_schedules} ->
+          fetch_added_trip_stop_ids(trip_id)
+
+        {:error, _} = error ->
+          error
+      end
+
+    case response do
+      {:ok, response} ->
+        json(conn, response)
+
+      {:error, reason} ->
+        Logger.warning(
+          "#{__MODULE__} trip schedule fetch failed trip_id=#{trip_id} reason=#{inspect(reason)}"
+        )
+
+        conn
+        |> put_status(:internal_server_error)
+        |> json(%{error: "fetch_failed"})
+    end
+  end
 
   def schedules(conn, %{"stop_ids" => stop_ids_concat, "date_time" => date_time_string} = params) do
     if stop_ids_concat == "" do
@@ -16,28 +94,154 @@ defmodule MobileAppBackendWeb.ScheduleController do
     end
   end
 
-  def schedules(conn, %{"trip_id" => trip_id}) do
-    {:ok, %{data: schedules}} =
-      Repository.schedules(filter: [trip: trip_id], sort: {:stop_sequence, :asc})
+  @spec fetch_trip_schedules(String.t()) ::
+          {:ok, transfer_step()} | {:error, :no_schedules} | {:error, term()}
+  defp fetch_trip_schedules(trip_id) do
+    case Repository.schedules(
+           filter: [trip: trip_id],
+           include: [trip: :from_trip_transfers],
+           sort: {:stop_sequence, :asc}
+         ) do
+      {:ok, %{data: [_ | _] = schedules, included: %{trips: trips, transfers: transfers}}} ->
+        trip = Map.get(trips, trip_id, %MBTAV3API.Trip{id: trip_id})
 
-    response =
-      if schedules == [] do
-        {:ok, %{included: %{trips: trips}}} =
-          Repository.trips(
-            filter: [id: trip_id],
-            include: [route_pattern: [representative_trip: :stops]],
-            fields: [stop: []]
+        {:ok,
+         %{
+           trip: trip,
+           stop_ids: Enum.map(schedules, & &1.stop_id),
+           payload: %{schedules: schedules},
+           next_transfer: in_seat_transfer(trip, transfers)
+         }}
+
+      {:ok, %{data: []}} ->
+        {:error, :no_schedules}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  # Added trips have no schedules, so fall back to the stops (and transfers) of the
+  # representative trip for the added trip's route pattern
+  @spec fetch_added_trip_stop_ids(String.t()) :: {:ok, map()} | {:error, term()}
+  defp fetch_added_trip_stop_ids(trip_id) do
+    case Repository.trips(
+           filter: [id: trip_id],
+           include: [route_pattern: [representative_trip: [:stops, :from_trip_transfers]]],
+           fields: [stop: []]
+         ) do
+      {:ok, response} -> {:ok, added_trip_response(response)}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp added_trip_response(%{data: data, included: included}) do
+    with [%MBTAV3API.Trip{route_pattern_id: pattern_id}] when not is_nil(pattern_id) <- data,
+         %RoutePattern{representative_trip_id: representative_trip_id} <-
+           Map.get(included.route_patterns, pattern_id),
+         %MBTAV3API.Trip{stop_ids: stop_ids} = representative_trip when not is_nil(stop_ids) <-
+           Map.get(included.trips, representative_trip_id) do
+      %{
+        type: :stop_ids,
+        stop_ids: stop_ids,
+        transfers:
+          build_transfers(
+            in_seat_transfer(representative_trip, included.transfers),
+            stop_ids,
+            &fetch_trip_stop_ids/1
           )
+      }
+    else
+      _ -> %{type: :unknown}
+    end
+  end
 
-        case Map.values(trips) do
-          [] -> %{type: :unknown}
-          [%MBTAV3API.Trip{stop_ids: stop_ids}] -> %{type: :stop_ids, stop_ids: stop_ids}
-        end
-      else
-        %{type: :schedules, schedules: schedules}
-      end
+  @spec fetch_trip_stop_ids(String.t()) :: {:ok, transfer_step()} | {:error, term()}
+  defp fetch_trip_stop_ids(trip_id) do
+    case Repository.trips(
+           filter: [id: trip_id],
+           include: [:stops, :from_trip_transfers],
+           fields: [stop: []]
+         ) do
+      {:ok,
+       %{
+         data: [%MBTAV3API.Trip{stop_ids: stop_ids} = trip],
+         included: %{transfers: transfers}
+       }}
+      when not is_nil(stop_ids) ->
+        {:ok,
+         %{
+           trip: trip,
+           stop_ids: stop_ids,
+           payload: %{},
+           next_transfer: in_seat_transfer(trip, transfers)
+         }}
 
-    json(conn, response)
+      {:ok, _} ->
+        {:error, :no_stop_ids}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  @spec in_seat_transfer(MBTAV3API.Trip.t(), JsonApi.Object.transfer_map()) :: Transfer.t() | nil
+  defp in_seat_transfer(%MBTAV3API.Trip{id: trip_id}, transfers) do
+    transfers
+    |> Map.values()
+    |> Enum.find(&match?(%Transfer{transfer_type: :in_seat, from_trip_id: ^trip_id}, &1))
+  end
+
+  # Follows the chain of in-seat transfers starting from `first_transfer`, stopping when:
+  # - there are no more in-seat transfers
+  # - a trip has the same stop list as any earlier trip in the chain (that trip is included,
+  #   so riders who boarded partway through a loop can see the rest of their ride)
+  # - @max_transfers trips have been added
+  # - fetching the next trip fails
+  @spec build_transfers(
+          Transfer.t() | nil,
+          [String.t()],
+          (String.t() -> {:ok, transfer_step()} | {:error, term()})
+        ) :: [map()]
+  defp build_transfers(first_transfer, first_stop_ids, fetch_fn) do
+    do_build_transfers(first_transfer, MapSet.new([first_stop_ids]), fetch_fn, @max_transfers)
+  end
+
+  defp do_build_transfers(nil, _seen_stop_lists, _fetch_fn, _remaining), do: []
+
+  defp do_build_transfers(_transfer, _seen_stop_lists, _fetch_fn, 0), do: []
+
+  defp do_build_transfers(
+         %Transfer{to_trip_id: to_trip_id, to_stop_id: to_stop_id},
+         seen_stop_lists,
+         fetch_fn,
+         remaining
+       ) do
+    case fetch_fn.(to_trip_id) do
+      {:ok, step} ->
+        transfer = Map.merge(%{trip: step.trip, transfer_stop_id: to_stop_id}, step.payload)
+
+        rest =
+          if MapSet.member?(seen_stop_lists, step.stop_ids) do
+            []
+          else
+            do_build_transfers(
+              step.next_transfer,
+              MapSet.put(seen_stop_lists, step.stop_ids),
+              fetch_fn,
+              remaining - 1
+            )
+          end
+
+        [transfer | rest]
+
+      {:error, reason} ->
+        Logger.warning(
+          "#{__MODULE__} transfer trip fetch failed trip_id=#{to_trip_id} reason=#{inspect(reason)}"
+        )
+
+        []
+    end
   end
 
   @spec get_filter(String.t(), Date.t()) :: [JsonApi.Params.filter_param()]

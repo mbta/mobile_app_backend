@@ -1015,10 +1015,11 @@ defmodule MobileAppBackendWeb.ScheduleControllerTest do
       |> expect(:schedules, fn params, _opts ->
         assert [
                  filter: [trip: ^trip_id],
+                 include: [trip: :from_trip_transfers],
                  sort: {:stop_sequence, :asc}
                ] = params
 
-        ok_response([s1, s2])
+        ok_response([s1, s2], [trip])
       end)
 
       conn =
@@ -1049,7 +1050,8 @@ defmodule MobileAppBackendWeb.ScheduleControllerTest do
                    "stop_sequence" => 2,
                    "trip_id" => "61723264"
                  }
-               ]
+               ],
+               "transfers" => []
              } = json_response(conn, 200)
     end
 
@@ -1086,7 +1088,9 @@ defmodule MobileAppBackendWeb.ScheduleControllerTest do
       }
 
       RepositoryMock
-      |> expect(:schedules, fn [filter: [trip: ^added_trip_id], sort: _], _ -> ok_response([]) end)
+      |> expect(:schedules, fn [filter: [trip: ^added_trip_id], include: _, sort: _], _ ->
+        ok_response([])
+      end)
       |> expect(:trips, fn [filter: [id: ^added_trip_id], include: _, fields: _], _ ->
         ok_response([added_trip], [route_pattern, canonical_trip])
       end)
@@ -1104,8 +1108,259 @@ defmodule MobileAppBackendWeb.ScheduleControllerTest do
                  "70271",
                  "70273",
                  "70275"
+               ],
+               "transfers" => []
+             } = json_response(conn, 200)
+    end
+
+    defp transfer_chain_fixture(stop_lists, transfer_type \\ :in_seat) do
+      trip_ids = Enum.map(1..length(stop_lists), &"trip-#{&1}")
+
+      trips =
+        trip_ids
+        |> Enum.with_index()
+        |> Map.new(fn {id, index} ->
+          {id,
+           %MBTAV3API.Trip{
+             id: id,
+             headsign: "Headsign #{index + 1}",
+             route_pattern_id: "pattern",
+             from_trip_transfer_ids:
+               if(index + 1 < length(trip_ids), do: ["transfer-#{index + 1}"], else: [])
+           }}
+        end)
+
+      transfers =
+        trip_ids
+        |> Enum.zip(Enum.drop(trip_ids, 1))
+        |> Enum.with_index(1)
+        |> Map.new(fn {{from, to}, index} ->
+          {from,
+           %MBTAV3API.Transfer{
+             id: "transfer-#{index}",
+             transfer_type: transfer_type,
+             from_trip_id: from,
+             to_trip_id: to,
+             from_stop_id: "transfer-stop",
+             to_stop_id: "transfer-stop"
+           }}
+        end)
+
+      schedules =
+        trip_ids
+        |> Enum.zip(stop_lists)
+        |> Map.new(fn {trip_id, stop_ids} ->
+          {trip_id,
+           stop_ids
+           |> Enum.with_index(1)
+           |> Enum.map(fn {stop_id, seq} ->
+             build(:schedule,
+               id: "#{trip_id}-#{stop_id}-#{seq}",
+               trip_id: trip_id,
+               stop_id: stop_id,
+               stop_sequence: seq
+             )
+           end)}
+        end)
+
+      %{trips: trips, transfers: transfers, schedules: schedules}
+    end
+
+    defp stub_schedules_for_chain(
+           %{trips: trips, transfers: transfers, schedules: schedules},
+           opts \\ []
+         ) do
+      failing_trip_ids = Keyword.get(opts, :fail, [])
+
+      RepositoryMock
+      |> stub(:schedules, fn [
+                               filter: [trip: trip_id],
+                               include: [trip: :from_trip_transfers],
+                               sort: {:stop_sequence, :asc}
+                             ],
+                             _ ->
+        if trip_id in failing_trip_ids do
+          {:error, :timeout}
+        else
+          ok_response(
+            Map.get(schedules, trip_id, []),
+            Enum.reject([trips[trip_id], transfers[trip_id]], &is_nil/1)
+          )
+        end
+      end)
+    end
+
+    defp transfer_summary(transfers) do
+      Enum.map(transfers, fn %{"trip" => %{"id" => id}, "schedules" => schedules} = c ->
+        {id, c["transfer_stop_id"], Enum.map(schedules, & &1["stop_id"])}
+      end)
+    end
+
+    test "includes in-seat transfers until the stop list loops", %{conn: conn} do
+      fixture =
+        transfer_chain_fixture([
+          ["a", "b", "c"],
+          ["c", "d", "e"],
+          ["e", "f", "a"],
+          ["a", "b", "c"],
+          ["c", "d", "e"]
+        ])
+
+      stub_schedules_for_chain(fixture)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "trip-1"})
+
+      assert %{"type" => "schedules", "transfers" => transfers} =
+               json_response(conn, 200)
+
+      assert [
+               {"trip-2", "transfer-stop", ["c", "d", "e"]},
+               {"trip-3", "transfer-stop", ["e", "f", "a"]},
+               {"trip-4", "transfer-stop", ["a", "b", "c"]}
+             ] = transfer_summary(transfers)
+
+      assert %{"headsign" => "Headsign 2"} = hd(transfers)["trip"]
+    end
+
+    test "stops when a later trip repeats a stop list from the middle of the chain", %{
+      conn: conn
+    } do
+      fixture =
+        transfer_chain_fixture([
+          ["garage", "a", "b"],
+          ["b", "c", "a"],
+          ["a", "b"],
+          ["b", "c", "a"],
+          ["a", "b"]
+        ])
+
+      stub_schedules_for_chain(fixture)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "trip-1"})
+
+      assert [{"trip-2", _, _}, {"trip-3", _, _}, {"trip-4", _, ["b", "c", "a"]}] =
+               json_response(conn, 200)["transfers"] |> transfer_summary()
+    end
+
+    test "limits transfers to 5 trips", %{conn: conn} do
+      fixture = transfer_chain_fixture(Enum.map(1..10, &["stop-#{&1}", "stop-#{&1 + 1}"]))
+
+      stub_schedules_for_chain(fixture)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "trip-1"})
+
+      assert ["trip-2", "trip-3", "trip-4", "trip-5", "trip-6"] =
+               json_response(conn, 200)["transfers"]
+               |> transfer_summary()
+               |> Enum.map(&elem(&1, 0))
+    end
+
+    test "stops the chain and logs when fetching a transfer trip fails", %{conn: conn} do
+      fixture = transfer_chain_fixture([["a", "b"], ["b", "c"], ["c", "d"], ["d", "e"]])
+
+      stub_schedules_for_chain(fixture, fail: ["trip-3"])
+
+      {conn, log} =
+        with_log([level: :warning], fn -> get(conn, "/api/schedules", %{trip_id: "trip-1"}) end)
+
+      assert [{"trip-2", _, _}] = json_response(conn, 200)["transfers"] |> transfer_summary()
+      assert log =~ "transfer trip fetch failed trip_id=trip-3 reason=:timeout"
+    end
+
+    @tag :capture_log
+    test "returns an error if fetching the trip's schedules fails", %{conn: conn} do
+      RepositoryMock
+      |> expect(:schedules, fn _, _ -> {:error, :timeout} end)
+      |> expect(:trips, 0, fn _, _ -> flunk("should not fall back to added trip lookup") end)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "trip-1"})
+
+      assert %{"error" => "fetch_failed"} = json_response(conn, 500)
+    end
+
+    @tag :capture_log
+    test "returns an error if fetching the added trip fails", %{conn: conn} do
+      RepositoryMock
+      |> expect(:schedules, fn _, _ -> ok_response([]) end)
+      |> expect(:trips, fn _, _ -> {:error, :timeout} end)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "ADDED-1"})
+
+      assert %{"error" => "fetch_failed"} = json_response(conn, 500)
+    end
+
+    test "ignores transfers which are not in-seat", %{conn: conn} do
+      fixture = transfer_chain_fixture([["a", "b"], ["b", "c"]], :timed)
+
+      stub_schedules_for_chain(fixture)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "trip-1"})
+
+      assert %{"type" => "schedules", "transfers" => []} = json_response(conn, 200)
+    end
+
+    test "includes transfers from the representative trip for added trips", %{conn: conn} do
+      added_trip = %MBTAV3API.Trip{id: "ADDED-1", route_pattern_id: "loop-0"}
+
+      route_pattern =
+        build(:route_pattern, id: "loop-0", representative_trip_id: "canonical-loop-0")
+
+      representative_trip = %MBTAV3API.Trip{
+        id: "canonical-loop-0",
+        route_pattern_id: "loop-0",
+        stop_ids: ["a", "b", "c"],
+        from_trip_transfer_ids: ["transfer-1"]
+      }
+
+      transfer_1 = %MBTAV3API.Transfer{
+        id: "transfer-1",
+        transfer_type: :in_seat,
+        from_trip_id: "canonical-loop-0",
+        to_trip_id: "next-trip",
+        from_stop_id: "c",
+        to_stop_id: "c"
+      }
+
+      next_trip = %MBTAV3API.Trip{
+        id: "next-trip",
+        headsign: "A",
+        route_pattern_id: "loop-1",
+        stop_ids: ["c", "d", "a"],
+        from_trip_transfer_ids: []
+      }
+
+      RepositoryMock
+      |> expect(:schedules, fn _, _ -> ok_response([]) end)
+      |> expect(:trips, fn [filter: [id: "ADDED-1"], include: _, fields: _], _ ->
+        ok_response([added_trip], [route_pattern, representative_trip, transfer_1])
+      end)
+      |> expect(:trips, fn [
+                             filter: [id: "next-trip"],
+                             include: [:stops, :from_trip_transfers],
+                             fields: [stop: []]
+                           ],
+                           _ ->
+        ok_response([next_trip])
+      end)
+
+      conn = get(conn, "/api/schedules", %{trip_id: "ADDED-1"})
+
+      assert %{
+               "type" => "stop_ids",
+               "stop_ids" => ["a", "b", "c"],
+               "transfers" => [
+                 %{
+                   "trip" => %{
+                     "id" => "next-trip",
+                     "headsign" => "A",
+                     "stop_ids" => ["c", "d", "a"]
+                   },
+                   "transfer_stop_id" => "c"
+                 } = transfer
                ]
              } = json_response(conn, 200)
+
+      refute Map.has_key?(transfer, "stop_ids")
     end
 
     test "does not crash if added trip has no route pattern", %{conn: conn} do
@@ -1119,7 +1374,7 @@ defmodule MobileAppBackendWeb.ScheduleControllerTest do
       }
 
       RepositoryMock
-      |> expect(:schedules, fn [filter: [trip: _], sort: _], _ -> ok_response([]) end)
+      |> expect(:schedules, fn [filter: [trip: _], include: _, sort: _], _ -> ok_response([]) end)
       |> expect(:trips, fn [filter: [id: _], include: _, fields: _], _ ->
         ok_response([added_trip])
       end)
