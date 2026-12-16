@@ -44,6 +44,26 @@ defmodule MBTAV3API.TripTest do
              })
   end
 
+  test "parse!/1 handles the placeholder from_trip_transfers reference when not included" do
+    raw = %{
+      "data" => [
+        %{
+          "type" => "trip",
+          "id" => "80072423",
+          "attributes" => %{"direction_id" => 0, "headsign" => "Riverside"},
+          "relationships" => %{
+            "from_trip_transfers" => %{"data" => %{"id" => "80072423", "type" => "transfer"}},
+            "route" => %{"data" => %{"id" => "Green-D", "type" => "route"}}
+          }
+        }
+      ]
+    }
+
+    assert %JsonApi.Response{
+             data: [%Trip{id: "80072423", route_id: "Green-D", from_trip_transfer_ids: nil}]
+           } = raw |> Jason.encode!() |> JsonApi.parse() |> JsonApi.Response.parse()
+  end
+
   test "JSON encoding omits from_trip_transfer_ids" do
     json =
       %Trip{id: "trip-1", from_trip_transfer_ids: ["transfer-1"]}

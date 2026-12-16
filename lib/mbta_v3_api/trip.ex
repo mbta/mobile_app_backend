@@ -46,11 +46,18 @@ defmodule MBTAV3API.Trip do
       headsign: item.attributes["headsign"],
       revenue: Util.parse_revenue_status(item.attributes["revenue_status"]),
       from_trip_transfer_ids:
-        JsonApi.Object.get_many_ids(item.relationships["from_trip_transfers"]),
+        parse_from_trip_transfer_ids(item.relationships["from_trip_transfers"]),
       route_id: JsonApi.Object.get_one_id(item.relationships["route"]),
       route_pattern_id: JsonApi.Object.get_one_id(item.relationships["route_pattern"]),
       shape_id: JsonApi.Object.get_one_id(item.relationships["shape"]),
       stop_ids: JsonApi.Object.get_many_ids(item.relationships["stops"])
     }
   end
+
+  # When from_trip_transfers isn't included, the V3 API returns a single placeholder reference
+  # (with the trip's own ID) instead of a list, so the transfer IDs are only known when included
+  defp parse_from_trip_transfer_ids(references) when is_list(references),
+    do: JsonApi.Object.get_many_ids(references)
+
+  defp parse_from_trip_transfer_ids(_), do: nil
 end
