@@ -19,40 +19,33 @@ defmodule MobileAppBackendWeb.ScheduleController do
            next_transfer: Transfer.t() | nil
          }
 
-  @doc """
-  Returns schedules for either a trip or a set of stops, depending on the params given.
-
-  ## By trip
-
-  * `trip_id` : The trip to get schedules for
-
-  Responds with one of:
-
-  * `%{type: :schedules, schedules: [Schedule.t()], transfers: [transfer]}` when the trip has
-    schedules
-  * `%{type: :stop_ids, stop_ids: [String.t()], transfers: [transfer]}` for added trips that have
-    no schedules, using the stops of the representative trip for the trip's route pattern
-  * `%{type: :unknown}` when the stops for an added trip can't be determined
-
-  `transfers` is the ordered chain of in-seat transfers that riders can stay on the vehicle for
-  after the trip ends (see `build_transfers/3` for when the chain stops). Each transfer is
-  `%{trip: Trip.t(), transfer_stop_id: String.t()}`, plus `schedules: [Schedule.t()]` for
-  scheduled trips. For added trips, the stops of each transfer are in `trip.stop_ids`.
-
-  ## By stops
-
-  * `stop_ids` : Comma-separated stop IDs. Child stops are resolved to their parent stations
-  * `date_time` : The time to get schedules around, schedules more than an hour before this are
-    removed, except for commuter rail, ferry, and the last schedule of each route and direction
-  * `timeout` : (optional) Timeout in milliseconds for fetching multiple stops in parallel.
-    Defaults to 5000
-
-  Responds with `%{schedules: [Schedule.t()], trips: %{String.t() => Trip.t()}}`.
-
-  Both forms respond with a 500 and `%{error: "fetch_failed"}` if fetching from the V3 API fails.
-  """
   @spec schedules(Plug.Conn.t(), map()) :: Plug.Conn.t()
-  def schedules(conn, %{"trip_id" => trip_id}) do
+  def schedules(conn, %{"trip_id" => trip_id}), do: schedules_by_trip(conn, trip_id)
+
+  def schedules(conn, %{"stop_ids" => stop_ids_concat, "date_time" => date_time_string} = params),
+    do: schedules_by_stops(conn, stop_ids_concat, date_time_string, params)
+
+  # Returns schedules for all the stops on a trip.
+  #
+  # Parameters:
+  #
+  # * `trip_id` : The trip to get schedules for
+  #
+  # Responds with one of:
+  #
+  # * `%{type: :schedules, schedules: [Schedule.t()], transfers: [transfer]}` when the trip has
+  #   schedules
+  # * `%{type: :stop_ids, stop_ids: [String.t()], transfers: [transfer]}` for added trips that have
+  #   no schedules, using the stops of the representative trip for the trip's route pattern
+  # * `%{type: :unknown}` when the stops for an added trip can't be determined
+  #
+  # `transfers` is the ordered chain of in-seat transfers that riders can stay on the vehicle for
+  # after the trip ends (see `build_transfers/3` for when the chain stops). Each transfer is
+  # `%{trip: Trip.t(), transfer_stop_id: String.t()}`, plus `schedules: [Schedule.t()]` for
+  # scheduled trips. For added trips, the stops of each transfer are in `trip.stop_ids`.
+  #
+  # Responds with a 500 and `%{error: "fetch_failed"}` if fetching from the V3 API fails.
+  defp schedules_by_trip(conn, trip_id) do
     response =
       case fetch_trip_schedules(trip_id) do
         {:ok,
@@ -86,7 +79,20 @@ defmodule MobileAppBackendWeb.ScheduleController do
     end
   end
 
-  def schedules(conn, %{"stop_ids" => stop_ids_concat, "date_time" => date_time_string} = params) do
+  # Returns schedules for a set of stops.
+  #
+  # Parameters:
+  #
+  # * `stop_ids` : Comma-separated stop IDs. Child stops are resolved to their parent stations
+  # * `date_time` : The time to get schedules around, schedules more than an hour before this are
+  #   removed, except for commuter rail, ferry, and the last schedule of each route and direction
+  # * `timeout` : (optional) Timeout in milliseconds for fetching multiple stops in parallel.
+  #   Defaults to 5000
+  #
+  # Responds with `%{schedules: [Schedule.t()], trips: %{String.t() => Trip.t()}}`.
+  #
+  # Responds with a 500 and `%{error: "fetch_failed"}` if fetching from the V3 API fails.
+  defp schedules_by_stops(conn, stop_ids_concat, date_time_string, params) do
     if stop_ids_concat == "" do
       json(conn, %{schedules: [], trips: %{}})
     else
@@ -203,7 +209,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
           [String.t()],
           (String.t() -> {:ok, transfer_step()} | {:error, term()})
         ) :: [map()]
-  defp build_transfers(first_transfer, first_stop_ids, fetch_fn) do
+  def build_transfers(first_transfer, first_stop_ids, fetch_fn) do
     do_build_transfers(first_transfer, MapSet.new([first_stop_ids]), fetch_fn, @max_transfers)
   end
 

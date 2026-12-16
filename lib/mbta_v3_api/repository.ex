@@ -80,13 +80,6 @@ defmodule MBTAV3API.Repository do
     )
   end
 
-  def transfers(params, opts \\ []) do
-    Application.get_env(:mobile_app_backend, MBTAV3API.Repository, Repository.Impl).transfers(
-      params,
-      opts
-    )
-  end
-
   def trips(params, opts \\ []) do
     Application.get_env(:mobile_app_backend, MBTAV3API.Repository, Repository.Impl).trips(
       params,
