@@ -81,6 +81,19 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Direction do
         {"place-lech", nil}
       ]
     ],
+    "line-SLWashington" => [
+      nil,
+      [{"place-nubn", "South Station/Downtown Crossing"}, {"6537", nil}, {"6567", nil}]
+    ],
+    "line-SLWaterfront" => [
+      [
+        {"place-sstat", "Airport/Design Center/Chelsea"},
+        {"17091", nil},
+        {"place-aport", nil},
+        {"247", nil}
+      ],
+      nil
+    ],
     "Red" => [
       [
         {"place-jfk", nil},
@@ -95,7 +108,13 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Direction do
     "Green-B" => "line-Green",
     "Green-C" => "line-Green",
     "Green-D" => "line-Green",
-    "Green-E" => "line-Green"
+    "Green-E" => "line-Green",
+    "741" => "line-SLWaterfront",
+    "742" => "line-SLWaterfront",
+    "743" => "line-SLWaterfront",
+    "746" => "line-SLWaterfront",
+    "751" => "line-SLWashington",
+    "749" => "line-SLWashington"
   }
 
   @spec get_special_case_destination(0 | 1, Route.id(), Stop.id() | nil, [Stop.id()] | nil) ::
