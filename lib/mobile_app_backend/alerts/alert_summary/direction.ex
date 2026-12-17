@@ -50,7 +50,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Direction do
 
   # This is a map containing all the special case direction labels for branching routes.
   #
-  # The top level key is the route ID (or route alias defined in idOverrides).
+  # The top level key is the route ID (or route alias defined in Util.Lines.route_to_line()).
   # The value of the top level map is a list containing two other lists, with the index
   # corresponding to each of the direction IDs for that route. If one of these lists is null,
   # there are no special cases for that route and direction (like northbound Red line).
@@ -104,24 +104,11 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Direction do
     ]
   }
 
-  @id_overrides %{
-    "Green-B" => "line-Green",
-    "Green-C" => "line-Green",
-    "Green-D" => "line-Green",
-    "Green-E" => "line-Green",
-    "741" => "line-SLWaterfront",
-    "742" => "line-SLWaterfront",
-    "743" => "line-SLWaterfront",
-    "746" => "line-SLWaterfront",
-    "751" => "line-SLWashington",
-    "749" => "line-SLWashington"
-  }
-
   @spec get_special_case_destination(0 | 1, Route.id(), Stop.id() | nil, [Stop.id()] | nil) ::
           String.t() | nil
   def get_special_case_destination(direction_id, route_id, stop_id, route_stop_ids) do
     with route_cases when not is_nil(route_cases) <-
-           @special_cases[@id_overrides[route_id] || route_id],
+           @special_cases[Util.Lines.route_to_line()[route_id] || route_id],
          direction_cases when not is_nil(direction_cases) <- Enum.at(route_cases, direction_id),
          stops when not is_nil(stops) <- route_stop_ids,
          stop_index when not is_nil(stop_index) <- Enum.find_index(stops, &(&1 == stop_id)),
@@ -138,7 +125,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Direction do
 
   @spec get_directions(GlobalDataCache.data(), Stop.t(), Route.t(), [RoutePattern.t()]) :: [t()]
   def get_directions(global, stop, route, patterns) do
-    if Map.has_key?(@special_cases, @id_overrides[route.id] || route.id) do
+    if Map.has_key?(@special_cases, Util.Lines.route_to_line()[route.id] || route.id) do
       stop_list_by_direction = get_typical_stop_list_by_direction(patterns, global)
 
       Enum.map([0, 1], fn direction_id ->

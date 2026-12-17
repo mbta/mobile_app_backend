@@ -941,6 +941,54 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
                SummaryEntityBuilder.relevant_combinations(alert, {%{}, %{}, global})
                |> Enum.sort_by(&{&1.route, &1.stop, &1.direction, &1.trip})
     end
+
+    test "creates combinations per-stop for Green Line" do
+      global = GlobalDataCache.get_data()
+
+      alert =
+        build(:alert,
+          cause: :maintenance,
+          effect: :suspension,
+          informed_entity: [
+            %InformedEntity{route: "Green-B"}
+          ]
+        )
+
+      combinations =
+        SummaryEntityBuilder.relevant_combinations(alert, {%{}, %{}, global})
+        |> Enum.sort_by(&{&1.route, &1.stop, &1.direction, &1.trip})
+
+      # Green Line should create a combination for each stop (not just route/direction)
+      # Verify that we have multiple combinations with the same route and direction but different stops
+      green_b_direction_0 =
+        combinations |> Enum.filter(&(&1.route == "Green-B" and &1.direction == 0))
+
+      assert length(green_b_direction_0) > 1
+      assert Enum.all?(green_b_direction_0, &(!is_nil(&1.stop)))
+    end
+
+    test "creates combinations per-stop for Silver Line Waterfront" do
+      global = GlobalDataCache.get_data()
+
+      alert =
+        build(:alert,
+          cause: :maintenance,
+          effect: :suspension,
+          informed_entity: [
+            %InformedEntity{route: "741"}
+          ]
+        )
+
+      combinations =
+        SummaryEntityBuilder.relevant_combinations(alert, {%{}, %{}, global})
+        |> Enum.sort_by(&{&1.route, &1.stop, &1.direction, &1.trip})
+
+      sl_waterfront =
+        combinations |> Enum.filter(&(&1.route == "741"))
+
+      refute Enum.empty?(sl_waterfront)
+      assert Enum.all?(sl_waterfront, &(!is_nil(&1.stop)))
+    end
   end
 
   describe "dedup_summaries/1" do

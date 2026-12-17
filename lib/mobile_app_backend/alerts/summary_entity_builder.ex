@@ -312,7 +312,7 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
           }
         ]
 
-      String.starts_with?(route_id, "Green-") or length(patterns) > 1 ->
+      Util.Lines.line_member?(route_id) or length(patterns) > 1 ->
         # for branching routes or the Green Line, the summary may differ by stop id
         patterns
         |> Enum.flat_map(fn pattern ->
