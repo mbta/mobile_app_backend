@@ -19,8 +19,9 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
   alias MobileAppBackend.Notifications.Subscription
   alias Util.PolymorphicJson
 
-  @gl_label "Green Line"
-  @gl_routes ~w(Green-B Green-C Green-D Green-E)
+  @gl_whole_line %Location.WholeRoute{route_label: "Green Line", route_type: :light_rail}
+
+  @sl_whole_line %Location.WholeRoute{route_label: "Silver Line", route_type: :bus}
 
   defmodule Standard do
     alias MobileAppBackend.Alerts.AlertSummary
@@ -286,7 +287,33 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
   def alert_location(alert, stop_id, direction_id, patterns, global) do
     routes = routes_for_patterns(patterns, global)
 
-    with nil <- alert_location_for_whole_gl(alert, patterns, direction_id, global),
+    with nil <-
+           alert_location_for_whole_line(
+             alert,
+             patterns,
+             direction_id,
+             Util.Lines.gl_routes(),
+             @gl_whole_line,
+             global
+           ),
+         nil <-
+           alert_location_for_whole_line(
+             alert,
+             patterns,
+             direction_id,
+             Util.Lines.sl_washington_routes(),
+             @sl_whole_line,
+             global
+           ),
+         nil <-
+           alert_location_for_whole_line(
+             alert,
+             patterns,
+             direction_id,
+             Util.Lines.sl_waterfront_routes(),
+             @sl_whole_line,
+             global
+           ),
          nil <- alert_location_for_whole_route(alert, direction_id, routes) do
       affected_stops = get_alert_affected_stops(global, alert, routes)
 
@@ -463,28 +490,28 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
     |> Enum.uniq()
   end
 
-  defp alert_applies_to_whole_gl_route(alert, route_id, direction_id, global) do
-    if route_id not in @gl_routes do
-      raise "alert_applies_to_whole_gl_route should never be called for a non-GL route"
+  defp alert_applies_to_whole_line_route(alert, route_id, direction_id, line_routes, global) do
+    if route_id not in line_routes do
+      raise "alert_applies_to_whole_line_route should never be called for a route not in the line"
     end
 
     if matches_whole_route(alert, route_id, direction_id) do
       true
     else
-      gl_route = global.routes[route_id]
+      line_route = global.routes[route_id]
 
-      if is_nil(gl_route) do
+      if is_nil(line_route) do
         false
       else
-        gl_patterns =
+        line_patterns =
           global.route_patterns
           |> Map.values()
           |> Enum.filter(&(&1.typicality == :typical and &1.route_id == route_id))
 
-        # The blank stop ID is fine because the ID is only used to check if the stop is on a GL branch,
+        # The blank stop ID is fine because the ID is only used to check if the stop is on a branch,
         # and here we specifically don't care about branching
         affected_pattern_stops =
-          affected_pattern_stops(gl_patterns, alert, global)
+          affected_pattern_stops(line_patterns, alert, global)
           |> discard_subsets()
 
         matches_all_stops_on_patterns(affected_pattern_stops, global)
@@ -501,7 +528,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
          global
        ) do
     aumented_patterns =
-      augment_patterns_for_branched_lines(routes, direction_id, patterns, global)
+      all_patterns_for_route_line(routes, direction_id, patterns, global)
 
     affected_pattern_stops = affected_pattern_stops(aumented_patterns, alert, global)
 
@@ -591,30 +618,37 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
     end
   end
 
-  defp alert_location_for_whole_gl(alert, patterns, direction_id, global) do
+  defp alert_location_for_whole_line(
+         alert,
+         patterns,
+         direction_id,
+         line_routes,
+         whole_line_location,
+         global
+       ) do
     typical_routes =
       patterns
       |> Enum.filter(&(&1.typicality == :typical))
       |> routes_for_patterns(global)
 
-    is_gl =
+    is_line =
       typical_routes != [] and
-        Enum.all?(typical_routes, &(&1.id in @gl_routes))
+        Enum.all?(typical_routes, &(&1.id in line_routes))
 
-    if is_gl do
+    if is_line do
       affected_branches =
-        Enum.filter(@gl_routes, fn route_id ->
-          alert_applies_to_whole_gl_route(alert, route_id, direction_id, global)
+        Enum.filter(line_routes, fn route_id ->
+          alert_applies_to_whole_line_route(alert, route_id, direction_id, line_routes, global)
         end)
 
       cond do
-        Enum.sort(affected_branches) == Enum.sort(@gl_routes) ->
-          %Location.WholeRoute{route_label: @gl_label, route_type: :light_rail}
+        Enum.sort(affected_branches) == Enum.sort(line_routes) ->
+          whole_line_location
 
         length(affected_branches) == 1 ->
           %Location.WholeRoute{
             route_label: Route.label(global.routes[List.first(affected_branches)]),
-            route_type: :light_rail
+            route_type: whole_line_location.route_type
           }
 
         true ->
@@ -690,28 +724,34 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
     end)
   end
 
-  # Augments the given list of route patterns for branched lines, such as the Green Line.
-  # If all routes are part of the Green Line, it will include all patterns for the specified direction.
-  # Otherwise, it returns the original list of patterns.
+  # For routes within the same branched line, include all its patterns in the specified direction.
+  # Otherwise, return the original patterns.
   # Note: This is not needed for the red line because the red line provides all the relevant patterns already.
-  @spec augment_patterns_for_branched_lines(
+  @spec all_patterns_for_route_line(
           [Route.t()],
           1 | 0,
           [RoutePattern.t()],
           GlobalDataCache.data()
         ) :: [RoutePattern.t()]
-  defp augment_patterns_for_branched_lines(routes, direction_id, patterns, global) do
-    cond do
-      routes == [] ->
-        patterns
+  defp all_patterns_for_route_line(routes, direction_id, patterns, global) do
+    line_routes =
+      if routes != [] do
+        Enum.find(
+          [
+            Util.Lines.gl_routes(),
+            Util.Lines.sl_waterfront_routes(),
+            Util.Lines.sl_washington_routes()
+          ],
+          fn line -> Enum.all?(routes, &(&1.id in line)) end
+        )
+      end
 
-      Enum.all?(routes, &(&1.id in @gl_routes)) ->
-        global.route_patterns
-        |> Map.values()
-        |> Enum.filter(&(&1.route_id in @gl_routes and &1.direction_id == direction_id))
-
-      true ->
-        patterns
+    if line_routes do
+      global.route_patterns
+      |> Map.values()
+      |> Enum.filter(&(&1.route_id in line_routes and &1.direction_id == direction_id))
+    else
+      patterns
     end
   end
 
