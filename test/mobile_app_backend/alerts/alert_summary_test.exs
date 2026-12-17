@@ -1114,6 +1114,46 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
                )
     end
 
+    test "Silver Line multi-route detour" do
+      Mox.stub_with(MobileAppBackend.HTTPMock, Test.Support.HTTPStub)
+      global = GlobalDataCache.get_data()
+      now = DateTime.now!("America/New_York")
+      sl1_rp = global.route_patterns["741-_-0"]
+      sl2_rp = global.route_patterns["742-3-0"]
+
+      alert =
+        build(:alert,
+          active_period: [%Alert.ActivePeriod{start: DateTime.from_unix!(0), end: nil}],
+          effect: :detour,
+          informed_entity: [
+            %Alert.InformedEntity{activities: [:board], route: "741", stop: "place-conrd"},
+            %Alert.InformedEntity{activities: [:board, :exit], route: "741", stop: "17091"},
+            %Alert.InformedEntity{activities: [:board], route: "742", stop: "place-conrd"},
+            %Alert.InformedEntity{activities: [:board], route: "742", stop: "247"}
+          ]
+        )
+
+      assert %AlertSummary.Standard{
+               effect: :detour,
+               location: %AlertSummary.Location.Omit{reason: :multiple_stops_for_bus},
+               timeframe: %AlertSummary.Timeframe.UntilFurtherNotice{},
+               context: :notification
+             } ==
+               AlertSummary.summarizing(
+                 alert,
+                 %Subscription{
+                   route_id: "line-SLWaterfront",
+                   stop_id: "place-ssat",
+                   direction_id: 0
+                 },
+                 [sl1_rp, sl2_rp],
+                 now,
+                 nil,
+                 global,
+                 :notification
+               )
+    end
+
     test "summary with daily recurrence ending on a later date", %{now: now} do
       today = DateTime.to_date(now)
       time_start = DateTime.to_time(now)
@@ -1401,7 +1441,7 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
     end
 
     test "summary with whole green line alert", %{now: now} do
-      green_route_ids = ~w(Green-B Green-C Green-D Green-E)
+      green_route_ids = Util.Lines.gl_routes()
 
       routes =
         Map.new(green_route_ids, fn id ->
