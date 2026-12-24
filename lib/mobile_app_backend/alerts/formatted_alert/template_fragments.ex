@@ -33,6 +33,14 @@ defmodule MobileAppBackend.Alerts.FormattedAlert.TemplateFragments do
           stop_name: location.stop_name
         )
 
+      %Location.SingleFacility{} ->
+        # Using stop name translation for facility as a new translation is not needed
+        gettext(" at **%{stop_name}**",
+          comment:
+            ~s|Alert summary location for a single stop in the format of " at [Stop name]" ex. " at [Haymarket]" or " at [Green St @ Magazine St]". The leading space should be retained for interpolation into a full alert summary template.|,
+          stop_name: location.facility_name
+        )
+
       %Location.StopToDirection{} ->
         gettext(" from **%{stop_name}** to **%{direction_name}** stops",
           comment:

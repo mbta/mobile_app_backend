@@ -330,6 +330,13 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
                stop_name: "Lechmere"
              }
 
+      assert json_round_trip(%AlertSummary.Location.SingleFacility{
+               facility_name: "Alewife Garage"
+             }) == %{
+               type: "single_facility",
+               facility_name: "Alewife Garage"
+             }
+
       assert json_round_trip(%AlertSummary.Location.StopToDirection{
                start_stop_name: "Lechmere",
                direction: %Direction{name: "West", destination: "Copley & West", id: 0}
@@ -578,6 +585,134 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
                  %{},
                  :notification
                )
+    end
+
+    test "parking alert summary names the facility" do
+      stop = build(:stop, id: "stop", name: "Ayer")
+      route = build(:route, type: :commuter_rail)
+      pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+      facility = %MBTAV3API.Facility{
+        id: "garage",
+        long_name: "Ayer Garage",
+        short_name: "Garage",
+        type: :parking_area
+      }
+
+      global = %{
+        routes: %{route.id => route},
+        stops: %{stop.id => stop},
+        facilities: %{facility.id => facility}
+      }
+
+      location = fn effect, facility_ids ->
+        alert =
+          build(:alert,
+            effect: effect,
+            informed_entity:
+              Enum.map(
+                facility_ids,
+                &%Alert.InformedEntity{
+                  activities: [:park_car],
+                  route: route.id,
+                  stop: stop.id,
+                  facility: &1
+                }
+              )
+          )
+
+        AlertSummary.alert_location(alert, stop.id, 0, [pattern], global)
+      end
+
+      expected = %AlertSummary.Location.SingleFacility{facility_name: "Ayer Garage"}
+      fallback = %AlertSummary.Location.SingleStop{stop_name: "Ayer"}
+
+      assert location.(:parking_issue, ["garage"]) == expected
+      assert location.(:parking_closure, ["garage", "garage"]) == expected
+      assert location.(:parking_issue, ["unknown"]) == fallback
+      assert location.(:parking_issue, ["garage", "other"]) == fallback
+      assert location.(:parking_issue, [nil]) == fallback
+      assert location.(:facility_issue, ["garage"]) == fallback
+
+      assert AlertSummary.alert_location(
+               build(:alert,
+                 effect: :parking_issue,
+                 informed_entity: [%Alert.InformedEntity{facility: "garage", stop: stop.id}]
+               ),
+               stop.id,
+               0,
+               [],
+               global
+             ) == expected
+    end
+
+    test "parking alert summary uses the affected stop to choose the facility" do
+      route = build(:route, id: "CR-Lowell", type: :commuter_rail)
+      pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+      global = %{
+        routes: %{route.id => route},
+        stops: %{},
+        trips: %{},
+        facilities:
+          Map.new(["First Lot", "Second Lot"], fn name ->
+            {name, %MBTAV3API.Facility{id: name, long_name: name, type: :parking_area}}
+          end)
+      }
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          informed_entity: [
+            %Alert.InformedEntity{route: route.id, stop: "first", facility: "First Lot"},
+            %Alert.InformedEntity{route: route.id, stop: "second", facility: "Second Lot"}
+          ]
+        )
+
+      for {stop, name} <- [{"first", "First Lot"}, {"second", "Second Lot"}] do
+        assert AlertSummary.alert_location(alert, stop, 0, [pattern], global) ==
+                 %AlertSummary.Location.SingleFacility{facility_name: name}
+      end
+
+      # at any other stop, there's no way to choose between the two facilities on the route
+      for stop <- ["other", nil] do
+        refute match?(
+                 %AlertSummary.Location.SingleFacility{},
+                 AlertSummary.alert_location(alert, stop, 0, [pattern], global)
+               )
+      end
+    end
+
+    test "parking alert summary falls back to the only facility on the route" do
+      lowell = build(:route, id: "CR-Lowell", type: :commuter_rail)
+      red = build(:route, id: "Red", type: :heavy_rail)
+
+      global = %{
+        routes: %{lowell.id => lowell, red.id => red},
+        stops: %{},
+        trips: %{},
+        facilities:
+          Map.new(["Woburn Lot", "Alewife Garage"], fn name ->
+            {name, %MBTAV3API.Facility{id: name, long_name: name, type: :parking_area}}
+          end)
+      }
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          informed_entity: [
+            %Alert.InformedEntity{route: lowell.id, stop: "woburn", facility: "Woburn Lot"},
+            %Alert.InformedEntity{route: red.id, stop: "alewife", facility: "Alewife Garage"}
+          ]
+        )
+
+      for {route, name} <- [{lowell, "Woburn Lot"}, {red, "Alewife Garage"}],
+          stop <- ["other", nil] do
+        pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+        assert AlertSummary.alert_location(alert, stop, 0, [pattern], global) ==
+                 %AlertSummary.Location.SingleFacility{facility_name: name}
+      end
     end
 
     test "summary with a single tracking delay at a specific stop", %{now: now} do

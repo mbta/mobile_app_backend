@@ -48,6 +48,12 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Location do
     defstruct [:stops]
   end
 
+  defmodule SingleFacility do
+    @type t :: %__MODULE__{facility_name: String.t()}
+    @derive PolymorphicJson
+    defstruct [:facility_name]
+  end
+
   defmodule Omit do
     @type omit_reason ::
             :multiple_stops_for_bus
@@ -70,5 +76,6 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Location do
           | SuccessiveStops.t()
           | WholeRoute.t()
           | AffectedStops.t()
+          | SingleFacility.t()
           | Omit.t()
 end
