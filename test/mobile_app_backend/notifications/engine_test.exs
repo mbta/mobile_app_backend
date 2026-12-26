@@ -126,6 +126,60 @@ defmodule MobileAppBackend.Notifications.EngineTest do
                )
     end
 
+    test "matches Silver Line subscription to multiple branches" do
+      now = DateTime.now!("America/New_York")
+
+      alert =
+        build(:alert,
+          active_period: [%Alert.ActivePeriod{start: DateTime.from_unix!(0), end: nil}],
+          effect: :suspension,
+          informed_entity: [
+            %Alert.InformedEntity{activities: [:board], route: "741"},
+            %Alert.InformedEntity{activities: [:board], route: "742"}
+          ]
+        )
+
+      subscription =
+        NotificationsFactory.build(:notification_subscription,
+          user_id: 1,
+          route_id: "line-SLWaterfront",
+          stop_id: "place-ssat",
+          direction_id: 0,
+          windows: [NotificationsFactory.build(:perpetual_window)]
+        )
+
+      user = NotificationsFactory.build(:user, id: 1, notification_subscriptions: [subscription])
+
+      summary = %AlertSummary.Standard{
+        effect: :suspension,
+        location: nil,
+        timeframe: %AlertSummary.Timeframe.UntilFurtherNotice{}
+      }
+
+      assert [
+               %OutgoingNotification{
+                 title: %NotificationTitle.BareLabel{label: "Silver Line SL1/SL2/SL3"},
+                 summary: ^summary,
+                 subscriptions: [^subscription],
+                 alert: ^alert
+               }
+             ] =
+               Engine.user_notifications(
+                 user,
+                 %{},
+                 %{
+                   Subscription.key_properties(subscription) => %{
+                     service: %{
+                       alert.id => summary
+                     }
+                   }
+                 },
+                 %{alert.id => alert},
+                 now,
+                 GlobalDataCache.get_data()
+               )
+    end
+
     test "matches parent subscription to child stop" do
       now = DateTime.now!("America/New_York")
 
