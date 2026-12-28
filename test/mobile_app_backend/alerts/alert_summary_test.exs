@@ -1441,7 +1441,7 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
     end
 
     test "summary with whole green line alert", %{now: now} do
-      green_route_ids = Util.Lines.gl_routes()
+      green_route_ids = MBTAV3API.Line.gl_routes()
 
       routes =
         Map.new(green_route_ids, fn id ->

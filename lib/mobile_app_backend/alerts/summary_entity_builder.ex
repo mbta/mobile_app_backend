@@ -312,7 +312,7 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
           }
         ]
 
-      Util.Lines.line_member?(route_id) or length(patterns) > 1 ->
+      MBTAV3API.Line.line_member?(route_id) or length(patterns) > 1 ->
         # for branching routes or the Green Line, the summary may differ by stop id
         patterns
         |> Enum.flat_map(fn pattern ->

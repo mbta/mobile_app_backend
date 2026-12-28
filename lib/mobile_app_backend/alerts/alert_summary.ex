@@ -292,7 +292,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
              alert,
              patterns,
              direction_id,
-             Util.Lines.gl_routes(),
+             MBTAV3API.Line.gl_routes(),
              @gl_whole_line,
              global
            ),
@@ -301,7 +301,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
              alert,
              patterns,
              direction_id,
-             Util.Lines.sl_washington_routes(),
+             MBTAV3API.Line.sl_washington_routes(),
              @sl_whole_line,
              global
            ),
@@ -310,7 +310,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
              alert,
              patterns,
              direction_id,
-             Util.Lines.sl_waterfront_routes(),
+             MBTAV3API.Line.sl_waterfront_routes(),
              @sl_whole_line,
              global
            ),
@@ -738,9 +738,9 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
       if routes != [] do
         Enum.find(
           [
-            Util.Lines.gl_routes(),
-            Util.Lines.sl_waterfront_routes(),
-            Util.Lines.sl_washington_routes()
+            MBTAV3API.Line.gl_routes(),
+            MBTAV3API.Line.sl_waterfront_routes(),
+            MBTAV3API.Line.sl_washington_routes()
           ],
           fn line -> Enum.all?(routes, &(&1.id in line)) end
         )
