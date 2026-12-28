@@ -185,7 +185,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.DirectionTest do
           direction_id,
           route_id,
           "place-sstat",
-          ["place-sstat", "17091"]
+          ["place-sstat", "place-conrd", "17091"]
         )
 
       assert result_sstat == "Airport/Design Center/Chelsea"
@@ -196,7 +196,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.DirectionTest do
           direction_id,
           route_id,
           "17091",
-          ["place-sstat", "17091"]
+          ["place-sstat", "place-conrd", "17091"]
         )
 
       assert is_nil(result_17091)
@@ -207,7 +207,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.DirectionTest do
           1,
           route_id,
           "place-sstat",
-          ["17091", "place-sstat"]
+          ["17091", "place-conrd", "place-sstat"]
         )
 
       assert is_nil(result_direction_1)
@@ -223,7 +223,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.DirectionTest do
           direction_id,
           route_id,
           "place-nubn",
-          ["place-nubn", "6537", "6567"]
+          ["place-nubn", "6565", "6537", "6567"]
         )
 
       assert result_nubn == "South Station/Downtown Crossing"
