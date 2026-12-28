@@ -2,22 +2,17 @@ defmodule Util.Lines do
   @moduledoc """
   Utility functions for special casing behavior for specific transit lines
   """
-  @sl_waterfront_routes MapSet.new(["741", "742", "743", "746"])
-  @sl_washington_routes MapSet.new(["751", "749"])
-  @gl_routes MapSet.new(["Green-B", "Green-C", "Green-D", "Green-E"])
+@line_routes %{
+  "line-Green" => ~w(Green-B Green-C Green-D Green-E),
+  "line-SLWaterfront" => ~w(741 742 743 746),
+  "line-SLWashington" => ~w(749 751)
+}
 
-  @route_to_line %{
-    "Green-B" => "line-Green",
-    "Green-C" => "line-Green",
-    "Green-D" => "line-Green",
-    "Green-E" => "line-Green",
-    "741" => "line-SLWaterfront",
-    "742" => "line-SLWaterfront",
-    "743" => "line-SLWaterfront",
-    "746" => "line-SLWaterfront",
-    "751" => "line-SLWashington",
-    "749" => "line-SLWashington"
-  }
+@route_to_line for {line, routes} <- @line_routes, route <- routes, into: %{}, do: {route, line}
+
+@sl_waterfront_routes MapSet.new(@line_routes["line-SLWaterfront"])
+@sl_washington_routes MapSet.new(@line_routes["line-SLWashington"])
+@gl_routes MapSet.new(@line_routes["line-Green"])
 
   def silver_line?(route_id) do
     MapSet.member?(@sl_waterfront_routes, route_id) or
