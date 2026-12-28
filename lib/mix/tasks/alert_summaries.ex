@@ -24,7 +24,7 @@ defmodule Mix.Tasks.AlertSummaries do
     locale = Keyword.get(opts, :locale, "en")
 
     context =
-      case Keyword.get(opts, :context, "card") do
+      case Keyword.get(opts, :context, "notification") do
         "card" -> :card
         "notification" -> :notification
         other -> Mix.raise("Unknown context #{other}, expected card or notification")
