@@ -43,20 +43,40 @@ defmodule MobileAppBackendWeb.TripController do
     end
   end
 
-  def map_friendly(conn, %{"trip_id" => trip_id}) do
-    case get_trip_shape_data(trip_id) do
-      {:ok, %{trip: %Trip{route_pattern_id: nil}}} ->
+  def map_friendly(conn, %{"trip_id" => trip_ids}) do
+    trip_ids
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> Task.async_stream(&get_map_friendly_trip_data/1, ordered: true, timeout: :infinity)
+    |> Enum.reduce_while({:ok, []}, fn
+      {:ok, {:ok, data}}, {:ok, acc} -> {:cont, {:ok, [data | acc]}}
+      {:ok, {:not_found, message}}, _acc -> {:halt, {:not_found, message}}
+    end)
+    |> case do
+      {:ok, []} ->
         conn
         |> put_status(:not_found)
-        |> json(%{message: "Missing route pattern for trip #{trip_id}"})
+        |> json(%{message: "Trip not found: #{trip_ids}"})
 
       {:ok, data} ->
-        json(conn, get_map_friendly_shapes(data))
+        json(conn, get_map_friendly_shapes(Enum.reverse(data)))
 
       {:not_found, message} ->
         conn
         |> put_status(:not_found)
         |> json(%{message: message})
+    end
+  end
+
+  defp get_map_friendly_trip_data(trip_id) do
+    case get_trip_shape_data(trip_id) do
+      {:ok, %{trip: %Trip{route_pattern_id: nil}}} ->
+        {:not_found, "Missing route pattern for trip #{trip_id}"}
+
+      result ->
+        result
     end
   end
 
@@ -143,24 +163,45 @@ defmodule MobileAppBackendWeb.TripController do
     }
   end
 
-  defp get_map_friendly_shapes(%{
-         trip: trip,
-         shapes_by_id: shapes_by_id,
-         stops_by_id: stops_by_id,
-         route_patterns: route_patterns,
-         included_routes: included_routes,
-         included_trips: included_trips
-       }) do
+  defp get_map_friendly_shapes(trip_data) do
+    initial = %{
+      route_patterns: [],
+      routes_by_id: %{},
+      trips_by_id: %{},
+      shapes_by_id: %{},
+      stops_by_id: %{}
+    }
+
+    combined = Enum.reduce(trip_data, initial, &merge_trip_shape_data/2)
+
     %{
       map_friendly_route_shapes:
-        %{
-          route_patterns: [Map.fetch!(route_patterns, trip.route_pattern_id)],
-          routes_by_id: included_routes,
-          trips_by_id: Map.merge(%{trip.id => trip}, included_trips),
-          shapes_by_id: shapes_by_id,
-          stops_by_id: stops_by_id
-        }
+        combined
+        |> Map.update!(
+          :route_patterns,
+          &(&1 |> Enum.reverse() |> Enum.uniq_by(fn rp -> rp.id end))
+        )
         |> ShapesController.map_friendly_route_shapes()
+    }
+  end
+
+  defp merge_trip_shape_data(
+         %{
+           trip: trip,
+           shapes_by_id: shapes_by_id,
+           stops_by_id: stops_by_id,
+           route_patterns: route_patterns,
+           included_routes: included_routes,
+           included_trips: included_trips
+         },
+         acc
+       ) do
+    %{
+      route_patterns: [Map.fetch!(route_patterns, trip.route_pattern_id) | acc.route_patterns],
+      routes_by_id: Map.merge(acc.routes_by_id, included_routes),
+      trips_by_id: acc.trips_by_id |> Map.put(trip.id, trip) |> Map.merge(included_trips),
+      shapes_by_id: Map.merge(acc.shapes_by_id, shapes_by_id),
+      stops_by_id: Map.merge(acc.stops_by_id, stops_by_id)
     }
   end
 end
