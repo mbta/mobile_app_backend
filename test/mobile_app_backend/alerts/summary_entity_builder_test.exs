@@ -626,6 +626,36 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
                summary_entities
                |> Enum.sort_by(&{&1.route_id, &1.stop_id, &1.direction_id, &1.trip_id})
     end
+
+    test "uses the same parking facility summary for every stop on the route" do
+      global = GlobalDataCache.get_data()
+      now = DateTime.now!("America/New_York")
+
+      facility = %MBTAV3API.Facility{
+        id: "garage",
+        long_name: "Alewife Garage",
+        type: :parking_area
+      }
+
+      global = put_in(global.facilities["garage"], facility)
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          active_period: [%ActivePeriod{start: DateTime.add(now, -1, :day), end: nil}],
+          informed_entity: [
+            %InformedEntity{route: "Red", stop: "place-alfcl", facility: "garage"},
+            %InformedEntity{route: "Red", stop: "70061", facility: "garage"}
+          ]
+        )
+
+      assert %{
+               alert.id => [
+                 %SummaryEntity{summary: "Parking issue at Alewife Garage until further notice"}
+               ]
+             } ==
+               SummaryEntityBuilder.build_all([alert], now, "en", global, :notification)
+    end
   end
 
   describe "relevant_combinations/3" do

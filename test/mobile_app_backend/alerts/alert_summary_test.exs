@@ -330,6 +330,13 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
                stop_name: "Lechmere"
              }
 
+      assert json_round_trip(%AlertSummary.Location.SingleFacility{
+               facility_name: "Alewife Garage"
+             }) == %{
+               type: "single_facility",
+               facility_name: "Alewife Garage"
+             }
+
       assert json_round_trip(%AlertSummary.Location.StopToDirection{
                start_stop_name: "Lechmere",
                direction: %Direction{name: "West", destination: "Copley & West", id: 0}
@@ -427,6 +434,234 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
       assert json_round_trip(%AlertSummary.TripSpecific.MultipleTrips{}) == %{
                type: "multiple_trips"
              }
+    end
+  end
+
+  describe "summarizing/7 with facilities" do
+    setup %{now: now} do
+      stop = build(:stop, id: "stop", name: "Ayer")
+      route = build(:route, type: :commuter_rail)
+      pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+      facility = %MBTAV3API.Facility{
+        id: "garage",
+        long_name: "Ayer Garage",
+        short_name: "Garage",
+        type: :parking_area
+      }
+
+      pick_drop = %MBTAV3API.Facility{
+        id: "pick_drop",
+        long_name: "Ayer Pick-up/Drop-off",
+        type: :pick_drop
+      }
+
+      global = %{
+        routes: %{route.id => route},
+        stops: %{stop.id => stop},
+        facilities: %{facility.id => facility, pick_drop.id => pick_drop}
+      }
+
+      summarize = fn effect, facility_ids, patterns ->
+        alert =
+          build(:alert,
+            effect: effect,
+            active_period: [%Alert.ActivePeriod{start: DateTime.add(now, -1, :hour), end: nil}],
+            informed_entity:
+              for facility_id <- facility_ids do
+                %Alert.InformedEntity{
+                  activities: [:park_car],
+                  route: route.id,
+                  stop: stop.id,
+                  facility: facility_id
+                }
+              end
+          )
+
+        AlertSummary.summarizing(
+          alert,
+          %Subscription{stop_id: stop.id, direction_id: 0},
+          patterns,
+          now,
+          nil,
+          global,
+          :notification
+        )
+      end
+
+      %{pattern: pattern, summarize: summarize}
+    end
+
+    test "parking alerts name the facility", %{pattern: pattern, summarize: summarize} do
+      for effect <- [:parking_issue, :parking_closure] do
+        assert summarize.(effect, ["garage"], [pattern]) == %AlertSummary.Standard{
+                 effect: effect,
+                 location: %AlertSummary.Location.SingleFacility{facility_name: "Ayer Garage"},
+                 timeframe: %AlertSummary.Timeframe.UntilFurtherNotice{},
+                 recurrence: nil,
+                 context: :notification
+               }
+      end
+    end
+
+    test "parking alerts name pick-up/drop-off facilities", %{
+      pattern: pattern,
+      summarize: summarize
+    } do
+      assert %AlertSummary.Standard{
+               location: %AlertSummary.Location.SingleFacility{
+                 facility_name: "Ayer Pick-up/Drop-off"
+               }
+             } = summarize.(:parking_closure, ["pick_drop"], [pattern])
+    end
+
+    test "parking alerts never describe a range of stops", %{now: now} do
+      route = build(:route, type: :heavy_rail)
+      stops = for name <- ["A", "B", "C", "D"], do: build(:stop, id: name, name: name)
+      trip = build(:trip, stop_ids: Enum.map(stops, & &1.id))
+
+      pattern =
+        build(:route_pattern,
+          route_id: route.id,
+          direction_id: 0,
+          representative_trip_id: trip.id
+        )
+
+      global = %{
+        routes: %{route.id => route},
+        route_patterns: %{pattern.id => pattern},
+        stops: Map.new(stops, &{&1.id, &1}),
+        trips: %{trip.id => trip},
+        facilities: %{}
+      }
+
+      location = fn effect, stop_id ->
+        alert =
+          build(:alert,
+            effect: effect,
+            active_period: [%Alert.ActivePeriod{start: DateTime.add(now, -1, :hour), end: nil}],
+            informed_entity:
+              for affected_stop_id <- ["B", "C"] do
+                %Alert.InformedEntity{
+                  route: route.id,
+                  stop: affected_stop_id,
+                  facility: "facility-#{affected_stop_id}"
+                }
+              end
+          )
+
+        AlertSummary.summarizing(
+          alert,
+          %Subscription{stop_id: stop_id, direction_id: 0},
+          [pattern],
+          now,
+          nil,
+          global,
+          :notification
+        ).location
+      end
+
+      for effect <- [:parking_issue, :parking_closure] do
+        assert location.(effect, "B") == %AlertSummary.Location.SingleStop{stop_name: "B"}
+        assert location.(effect, "C") == %AlertSummary.Location.SingleStop{stop_name: "C"}
+
+        assert location.(effect, "A") == %AlertSummary.Location.Omit{
+                 reason: :multiple_stops_for_parking
+               }
+      end
+
+      # the same stops are still a range for other effects
+      assert location.(:delay, "A") == %AlertSummary.Location.SuccessiveStops{
+               start_stop_name: "B",
+               end_stop_name: "C"
+             }
+    end
+
+    test "parking alerts name the facility when there are no patterns", %{summarize: summarize} do
+      assert %AlertSummary.Standard{
+               location: %AlertSummary.Location.SingleFacility{facility_name: "Ayer Garage"}
+             } = summarize.(:parking_issue, ["garage"], [])
+    end
+
+    test "parking alerts name the stop when there isn't exactly one known facility", %{
+      pattern: pattern,
+      summarize: summarize
+    } do
+      for facility_ids <- [["unknown"], ["garage", "other"], [nil]] do
+        assert %AlertSummary.Standard{
+                 location: %AlertSummary.Location.SingleStop{stop_name: "Ayer"}
+               } = summarize.(:parking_issue, facility_ids, [pattern])
+      end
+    end
+
+    test "other alerts name the stop even if they have a facility", %{
+      pattern: pattern,
+      summarize: summarize
+    } do
+      assert %AlertSummary.Standard{
+               location: %AlertSummary.Location.AffectedStops{stops: ["Ayer"]}
+             } = summarize.(:stop_closure, ["garage"], [pattern])
+    end
+
+    test "parking alert summary uses the affected stop to choose the facility" do
+      route = build(:route, id: "CR-Lowell", type: :commuter_rail)
+      pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+      global = %{
+        routes: %{route.id => route},
+        stops: %{},
+        trips: %{},
+        facilities:
+          Map.new(["First Lot", "Second Lot"], fn name ->
+            {name, %MBTAV3API.Facility{id: name, long_name: name, type: :parking_area}}
+          end)
+      }
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          informed_entity: [
+            %Alert.InformedEntity{route: route.id, stop: "first", facility: "First Lot"},
+            %Alert.InformedEntity{route: route.id, stop: "second", facility: "Second Lot"}
+          ]
+        )
+
+      for {stop, name} <- [{"first", "First Lot"}, {"second", "Second Lot"}] do
+        assert AlertSummary.alert_location(alert, stop, 0, [pattern], global) ==
+                 %AlertSummary.Location.SingleFacility{facility_name: name}
+      end
+    end
+
+    test "parking alert summary falls back to the only facility on the route" do
+      lowell = build(:route, id: "CR-Lowell", type: :commuter_rail)
+      red = build(:route, id: "Red", type: :heavy_rail)
+
+      global = %{
+        routes: %{lowell.id => lowell, red.id => red},
+        stops: %{},
+        trips: %{},
+        facilities:
+          Map.new(["Woburn Lot", "Alewife Garage"], fn name ->
+            {name, %MBTAV3API.Facility{id: name, long_name: name, type: :parking_area}}
+          end)
+      }
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          informed_entity: [
+            %Alert.InformedEntity{route: lowell.id, stop: "woburn", facility: "Woburn Lot"},
+            %Alert.InformedEntity{route: red.id, stop: "alewife", facility: "Alewife Garage"}
+          ]
+        )
+
+      for {route, name} <- [{lowell, "Woburn Lot"}, {red, "Alewife Garage"}],
+          stop <- ["other", nil] do
+        pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+        assert AlertSummary.alert_location(alert, stop, 0, [pattern], global) ==
+                 %AlertSummary.Location.SingleFacility{facility_name: name}
+      end
     end
   end
 

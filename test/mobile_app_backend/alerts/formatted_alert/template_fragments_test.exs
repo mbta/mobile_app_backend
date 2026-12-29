@@ -28,6 +28,13 @@ defmodule MobileAppBackend.Alerts.FormattedAlert.TemplateFragmentsTest do
                })
     end
 
+    test "single facility" do
+      assert " at **Alewife Garage**" ==
+               TemplateFragments.location(:parking_issue, %Location.SingleFacility{
+                 facility_name: "Alewife Garage"
+               })
+    end
+
     test "stop to direction" do
       assert " from **Downtown Crossing** to **Northbound** stops" ==
                TemplateFragments.location(:suspension, %Location.StopToDirection{

@@ -273,7 +273,71 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
   @spec alert_location(Alert.t(), Stop.id(), 0 | 1, [RoutePattern.t()], GlobalDataCache.data()) ::
           Location.t() | nil
 
-  def alert_location(alert, stop_id, direction_id, [], _global) do
+  def alert_location(%Alert{effect: effect} = alert, stop_id, direction_id, patterns, global)
+      when effect in [:parking_closure, :parking_issue] do
+    facility_location(alert, stop_id, patterns, global) ||
+      parking_stop_location(alert, stop_id, direction_id, patterns, global)
+  end
+
+  def alert_location(alert, stop_id, direction_id, patterns, global) do
+    stop_location(alert, stop_id, direction_id, patterns, global)
+  end
+
+  @spec facility_location(
+          Alert.t(),
+          Stop.id() | nil,
+          [RoutePattern.t()],
+          GlobalDataCache.data()
+        ) :: Location.SingleFacility.t() | nil
+  defp facility_location(alert, stop_id, patterns, global) do
+    route_ids = patterns |> Enum.map(& &1.route_id) |> Enum.uniq()
+    facility_entities = Enum.reject(alert.informed_entity, &is_nil(&1.facility))
+
+    stop_entities =
+      Enum.filter(facility_entities, fn %{stop: entity_stop_id} ->
+        not is_nil(entity_stop_id) and
+          Stop.parent_id_if_exists(entity_stop_id, global.stops) == stop_id
+      end)
+
+    # Sometimes the combination doesn't include a stop with an affected
+    # facility, so it needs to fall back to the route
+    entities =
+      if stop_entities == [] do
+        Enum.filter(facility_entities, fn entity ->
+          Enum.any?(route_ids, &Alert.InformedEntity.route?(entity, &1))
+        end)
+      else
+        stop_entities
+      end
+
+    # If there are several facilities, we can't tell which one to name, so use the stop instead
+    with [facility_id] <- entities |> Enum.map(& &1.facility) |> Enum.uniq(),
+         %{long_name: long_name} when not is_nil(long_name) <- global.facilities[facility_id] do
+      %Location.SingleFacility{facility_name: long_name}
+    else
+      _ -> nil
+    end
+  end
+
+  @spec parking_stop_location(
+          Alert.t(),
+          Stop.id() | nil,
+          0 | 1,
+          [RoutePattern.t()],
+          GlobalDataCache.data()
+        ) :: Location.t()
+  defp parking_stop_location(alert, stop_id, direction_id, patterns, global) do
+    if stop_affected?(alert, stop_id, patterns, global) do
+      %Location.SingleStop{stop_name: global.stops[stop_id].name}
+    else
+      case stop_location(alert, stop_id, direction_id, patterns, global) do
+        %Location.SingleStop{} = location -> location
+        _ -> %Location.Omit{reason: :multiple_stops_for_parking}
+      end
+    end
+  end
+
+  defp stop_location(alert, stop_id, direction_id, [], _global) do
     # Seen on ferry patterns, no patterns match provided because they are all in the same direction
     Logger.notice(
       "#{__MODULE__}: No patterns match for alert: #{alert.id} at stop: #{stop_id} with direction: #{direction_id}"
@@ -283,7 +347,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
   end
 
   # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
-  def alert_location(alert, stop_id, direction_id, patterns, global) do
+  defp stop_location(alert, stop_id, direction_id, patterns, global) do
     routes = routes_for_patterns(patterns, global)
 
     with nil <- alert_location_for_whole_gl(alert, patterns, direction_id, global),

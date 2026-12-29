@@ -15,6 +15,21 @@ defmodule MobileAppBackend.Alerts.FormattedAlertTest do
 
   alias MobileAppBackend.Alerts.FormattedAlert
 
+  test "summary/2 names the parking facility" do
+    alert = build(:alert, effect: :parking_issue)
+
+    alert_summary = %AlertSummary.Standard{
+      effect: alert.effect,
+      location: %Location.SingleFacility{facility_name: "Ayer Garage"}
+    }
+
+    assert "Parking issue at Ayer Garage" ==
+             FormattedAlert.summary(
+               %FormattedAlert{alert: alert, alert_summary: alert_summary},
+               "en"
+             )
+  end
+
   describe "summary/2 all_clear" do
     test "all clear with single active alert" do
       alert = build(:alert, effect: :detour)
