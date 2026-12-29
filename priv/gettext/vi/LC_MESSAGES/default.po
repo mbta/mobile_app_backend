@@ -23,7 +23,7 @@ msgstr " tại %{stop_list}"
 #: lib/mobile_app_backend/alerts/formatted_alert/template_fragments.ex:37
 #, elixir-autogen, elixir-format
 msgid " at **%{location}**"
-msgstr ""
+msgstr " tại **%{location}**"
 
 #. Alert summary recurrence every day until the indicated date, e.g. “ daily[ until Friday]”. The leading space must be retained.
 #: lib/mobile_app_backend/alerts/formatted_alert/template_fragments.ex:136
