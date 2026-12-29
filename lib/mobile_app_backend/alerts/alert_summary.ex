@@ -273,9 +273,14 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
   @spec alert_location(Alert.t(), Stop.id(), 0 | 1, [RoutePattern.t()], GlobalDataCache.data()) ::
           Location.t() | nil
 
-  def alert_location(alert, stop_id, direction_id, patterns, global) do
+  def alert_location(%Alert{effect: effect} = alert, stop_id, direction_id, patterns, global)
+      when effect in [:parking_closure, :parking_issue] do
     facility_location(alert, stop_id, patterns, global) ||
-      stop_location(alert, stop_id, direction_id, patterns, global)
+      parking_stop_location(alert, stop_id, direction_id, patterns, global)
+  end
+
+  def alert_location(alert, stop_id, direction_id, patterns, global) do
+    stop_location(alert, stop_id, direction_id, patterns, global)
   end
 
   @spec facility_location(
@@ -284,8 +289,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
           [RoutePattern.t()],
           GlobalDataCache.data()
         ) :: Location.SingleFacility.t() | nil
-  defp facility_location(%Alert{effect: effect} = alert, stop_id, patterns, global)
-       when effect in [:parking_closure, :parking_issue] do
+  defp facility_location(alert, stop_id, patterns, global) do
     route_ids = patterns |> Enum.map(& &1.route_id) |> Enum.uniq()
     facility_entities = Enum.reject(alert.informed_entity, &is_nil(&1.facility))
 
@@ -315,7 +319,23 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
     end
   end
 
-  defp facility_location(_alert, _stop_id, _patterns, _global), do: nil
+  @spec parking_stop_location(
+          Alert.t(),
+          Stop.id() | nil,
+          0 | 1,
+          [RoutePattern.t()],
+          GlobalDataCache.data()
+        ) :: Location.t()
+  defp parking_stop_location(alert, stop_id, direction_id, patterns, global) do
+    if stop_affected?(alert, stop_id, patterns, global) do
+      %Location.SingleStop{stop_name: global.stops[stop_id].name}
+    else
+      case stop_location(alert, stop_id, direction_id, patterns, global) do
+        %Location.SingleStop{} = location -> location
+        _ -> %Location.Omit{reason: :multiple_stops_for_parking}
+      end
+    end
+  end
 
   defp stop_location(alert, stop_id, direction_id, [], _global) do
     # Seen on ferry patterns, no patterns match provided because they are all in the same direction

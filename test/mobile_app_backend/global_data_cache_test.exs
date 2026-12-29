@@ -100,19 +100,20 @@ defmodule MobileAppBackend.GlobalDataCacheTest do
            } = lines
   end
 
-  test "includes elevator and parking area facilities" do
+  test "includes elevator, parking area, and pick-up/drop-off facilities" do
     cache_key = make_ref()
 
     reassign_env(:mobile_app_backend, MBTAV3API.Repository, RepositoryMock)
 
     elevator = %MBTAV3API.Facility{id: "elevator_1", type: :elevator}
     parking_area = %MBTAV3API.Facility{id: "parking_1", type: :parking_area}
+    pick_drop = %MBTAV3API.Facility{id: "pick_drop_1", type: :pick_drop}
 
     RepositoryMock
     |> expect(:stops, fn _, _ -> {:ok, %{data: []}} end)
     |> expect(:facilities, fn params, _ ->
-      assert [filter: [type: [:elevator, :parking_area]]] = params
-      {:ok, %{data: [elevator, parking_area]}}
+      assert [filter: [type: [:elevator, :parking_area, :pick_drop]]] = params
+      {:ok, %{data: [elevator, parking_area, pick_drop]}}
     end)
     |> expect(:route_patterns, fn _, _ ->
       {:ok, %{data: [], included: %{lines: %{}, routes: %{}, trips: %{}}}}
@@ -120,7 +121,11 @@ defmodule MobileAppBackend.GlobalDataCacheTest do
 
     assert %{facilities: facilities} = GlobalDataCache.get_data(cache_key)
 
-    assert facilities == %{"elevator_1" => elevator, "parking_1" => parking_area}
+    assert facilities == %{
+             "elevator_1" => elevator,
+             "parking_1" => parking_area,
+             "pick_drop_1" => pick_drop
+           }
   end
 
   describe "init/1" do
