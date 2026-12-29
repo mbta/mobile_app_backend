@@ -70,7 +70,6 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
       now = ~B[2026-06-03 12:00:00]
 
       global = GlobalDataCache.get_data()
-      all_child_stops = MBTAV3API.Repository.stops(include: [:child_stops])
 
       stops = [
         "place-brntn",
@@ -129,8 +128,6 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
         [] ->
           ok_response(schedules, [trip])
       end)
-
-      stub(RepositoryMock, :stops, fn [include: [:child_stops]], [] -> all_child_stops end)
 
       alert =
         build(:alert,
@@ -304,7 +301,6 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
       now = ~B[2026-06-03 12:00:00]
 
       global = GlobalDataCache.get_data()
-      all_child_stops = MBTAV3API.Repository.stops(include: [:child_stops])
 
       stops = [
         "place-brntn",
@@ -365,8 +361,6 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
         [] ->
           ok_response(schedules, [trip])
       end)
-
-      stub(RepositoryMock, :stops, fn [include: [:child_stops]], [] -> all_child_stops end)
 
       alert =
         build(:alert,

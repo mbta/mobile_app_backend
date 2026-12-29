@@ -20,6 +20,7 @@ defmodule MobileAppBackendWeb.GlobalControllerTest do
       |> expect(:default_key, fn -> :default_key end)
       |> expect(:get_data, fn _ ->
         %{
+          all_stops: %{"node-1" => %MBTAV3API.Stop{id: "node-1"}},
           lines: %{
             "line-Red" => %MBTAV3API.Line{
               id: "line-Red",
@@ -89,6 +90,8 @@ defmodule MobileAppBackendWeb.GlobalControllerTest do
                "stops" => stops,
                "trips" => trips
              } = stop_response
+
+      refute Map.has_key?(stop_response, "all_stops")
 
       park_st_station = stops["place-pktrm"]
 

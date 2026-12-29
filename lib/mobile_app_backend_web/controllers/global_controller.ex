@@ -3,7 +3,8 @@ defmodule MobileAppBackendWeb.GlobalController do
   alias MobileAppBackend.GlobalDataCache
 
   def show(conn, _params) do
-    global_data = GlobalDataCache.get_data()
+    # all_stops is large and only used by the server
+    global_data = GlobalDataCache.get_data() |> Map.delete(:all_stops)
 
     json(conn, global_data)
   end
