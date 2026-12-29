@@ -227,7 +227,7 @@ defmodule MobileAppBackend.GlobalDataCache.Impl do
 
   @spec fetch_facilities() :: JsonApi.Object.facility_map()
   defp fetch_facilities do
-    {:ok, %{data: facilities}} = Repository.facilities(filter: [type: :elevator])
+    {:ok, %{data: facilities}} = Repository.facilities(filter: [type: [:elevator, :parking_area]])
     Map.new(facilities, &{&1.id, &1})
   end
 end
