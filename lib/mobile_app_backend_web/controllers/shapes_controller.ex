@@ -30,9 +30,11 @@ defmodule MobileAppBackendWeb.ShapesController do
           trips_by_id: trips_by_id,
           shapes_by_id: shapes_by_id,
           stops_by_id: stops_by_id
-        },
+        } = shape_data,
         should_separate_overlapping_segments \\ false
       ) do
+    transfers_by_trip = Map.get(shape_data, :transfers_by_trip, %{})
+
     segment_fn =
       if should_separate_overlapping_segments do
         &RouteSegment.non_overlapping_segments/4
@@ -67,7 +69,8 @@ defmodule MobileAppBackendWeb.ShapesController do
         |> MapFriendlyRouteShape.from_segments(
           Map.new(route_patterns, &{&1.id, &1}),
           trips_by_id,
-          shapes_by_id
+          shapes_by_id,
+          transfers_by_trip
         )
         |> Enum.group_by(& &1.source_route_id)
         |> Enum.map(fn {route_id, route_shapes} ->

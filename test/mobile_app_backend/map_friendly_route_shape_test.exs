@@ -96,5 +96,85 @@ defmodule MobileAppBackend.MapFriendlyRouteShapeTest do
                  }
                )
     end
+
+    test "associates transfer shapes by route and preserves alertable stop segments" do
+      route_pattern =
+        build(:route_pattern,
+          id: "rp",
+          route_id: "Green-B",
+          representative_trip_id: "trip",
+          direction_id: 0
+        )
+
+      trip = build(:trip, id: "trip", route_id: "Green-B", shape_id: "shape")
+      shape = build(:shape, id: "shape")
+
+      route_segment = %RouteSegment{
+        id: "rp-segment",
+        source_route_pattern_id: route_pattern.id,
+        source_route_id: route_pattern.route_id,
+        stop_ids: ["stop"]
+      }
+
+      transfer_stop = build(:stop, id: "transfer-child", parent_station_id: "transfer-parent")
+      transfer_parent = build(:stop, id: "transfer-parent")
+      transfer_shape = build(:shape, id: "transfer-shape")
+
+      transferred_trip =
+        build(:trip,
+          id: "transferred-trip",
+          route_id: "Red",
+          route_pattern_id: "transferred-rp",
+          direction_id: 1,
+          shape_id: transfer_shape.id,
+          stop_ids: [transfer_stop.id]
+        )
+
+      transfers_by_trip = %{
+        trip.id => [
+          %{
+            trip: transferred_trip,
+            shape: transfer_shape,
+            stops_by_id: %{
+              transfer_stop.id => transfer_stop,
+              transfer_parent.id => transfer_parent
+            }
+          }
+        ]
+      }
+
+      assert [
+               %MapFriendlyRouteShape{
+                 transfer_shapes: [
+                   %{
+                     route_id: "Red",
+                     route_shapes: [
+                       %MapFriendlyRouteShape{
+                         source_route_pattern_id: "transferred-rp",
+                         source_route_id: "Red",
+                         direction_id: 1,
+                         shape: ^transfer_shape,
+                         route_segments: [
+                           %RouteSegment{
+                             source_route_pattern_id: "transferred-rp",
+                             source_route_id: "Red",
+                             stop_ids: ["transfer-parent"]
+                           }
+                         ],
+                         transfer_shapes: []
+                       }
+                     ]
+                   }
+                 ]
+               }
+             ] =
+               MapFriendlyRouteShape.from_segments(
+                 [route_segment],
+                 %{route_pattern.id => route_pattern},
+                 %{trip.id => trip},
+                 %{shape.id => shape},
+                 transfers_by_trip
+               )
+    end
   end
 end

@@ -10,14 +10,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
   alias MBTAV3API.Transfer
   alias MobileAppBackend.GlobalDataCache
 
-  @max_transfers 5
-
-  @typep transfer_step :: %{
-           trip: MBTAV3API.Trip.t(),
-           stop_ids: [String.t()],
-           payload: map(),
-           next_transfer: Transfer.t() | nil
-         }
+  defdelegate build_transfers(first_transfer, first_stop_ids, fetch_fn), to: Transfer
 
   @spec schedules(Plug.Conn.t(), map()) :: Plug.Conn.t()
   def schedules(conn, %{"trip_id" => trip_id}), do: schedules_by_trip(conn, trip_id)
@@ -40,7 +33,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
   # * `%{type: :unknown}` when the stops for an added trip can't be determined
   #
   # `transfers` is the ordered chain of in-seat transfers that riders can stay on the vehicle for
-  # after the trip ends (see `build_transfers/3` for when the chain stops). Each transfer is
+  # after the trip ends (see `Transfer.build_transfers/3` for when the chain stops). Each transfer is
   # `%{trip: Trip.t(), transfer_stop_id: String.t()}`, plus `schedules: [Schedule.t()]` for
   # scheduled trips. For added trips, the stops of each transfer are in `trip.stop_ids`.
   #
@@ -54,7 +47,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
            %{
              type: :schedules,
              schedules: schedules,
-             transfers: build_transfers(next_transfer, stop_ids, &fetch_trip_schedules/1)
+             transfers: Transfer.build_transfers(next_transfer, stop_ids, &fetch_trip_schedules/1)
            }}
 
         {:error, :no_schedules} ->
@@ -101,7 +94,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
   end
 
   @spec fetch_trip_schedules(String.t()) ::
-          {:ok, transfer_step()} | {:error, :no_schedules} | {:error, term()}
+          {:ok, Transfer.transfer_step()} | {:error, :no_schedules} | {:error, term()}
   defp fetch_trip_schedules(trip_id) do
     case Repository.schedules(
            filter: [trip: trip_id],
@@ -116,7 +109,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
            trip: trip,
            stop_ids: Enum.map(schedules, & &1.stop_id),
            payload: %{schedules: schedules},
-           next_transfer: in_seat_transfer(trip, transfers)
+           next_transfer: Transfer.in_seat_transfer(trip, transfers)
          }}
 
       {:ok, %{data: []}} ->
@@ -151,8 +144,8 @@ defmodule MobileAppBackendWeb.ScheduleController do
         type: :stop_ids,
         stop_ids: stop_ids,
         transfers:
-          build_transfers(
-            in_seat_transfer(representative_trip, included.transfers),
+          Transfer.build_transfers(
+            Transfer.in_seat_transfer(representative_trip, included.transfers),
             stop_ids,
             &fetch_trip_stop_ids/1
           )
@@ -162,7 +155,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
     end
   end
 
-  @spec fetch_trip_stop_ids(String.t()) :: {:ok, transfer_step()} | {:error, term()}
+  @spec fetch_trip_stop_ids(String.t()) :: {:ok, Transfer.transfer_step()} | {:error, term()}
   defp fetch_trip_stop_ids(trip_id) do
     case Repository.trips(
            filter: [id: trip_id],
@@ -180,7 +173,7 @@ defmodule MobileAppBackendWeb.ScheduleController do
            trip: trip,
            stop_ids: stop_ids,
            payload: %{},
-           next_transfer: in_seat_transfer(trip, transfers)
+           next_transfer: Transfer.in_seat_transfer(trip, transfers)
          }}
 
       {:ok, _} ->
@@ -188,65 +181,6 @@ defmodule MobileAppBackendWeb.ScheduleController do
 
       {:error, _} = error ->
         error
-    end
-  end
-
-  @spec in_seat_transfer(MBTAV3API.Trip.t(), JsonApi.Object.transfer_map()) :: Transfer.t() | nil
-  defp in_seat_transfer(%MBTAV3API.Trip{id: trip_id}, transfers) do
-    transfers
-    |> Map.values()
-    |> Enum.find(&match?(%Transfer{transfer_type: :in_seat, from_trip_id: ^trip_id}, &1))
-  end
-
-  # Follows the chain of in-seat transfers starting from `first_transfer`, stopping when:
-  # - there are no more in-seat transfers
-  # - a trip has the same stop list as any earlier trip in the chain (that trip is included,
-  #   so riders who boarded partway through a loop can see the rest of their ride)
-  # - @max_transfers trips have been added
-  # - fetching the next trip fails
-  @spec build_transfers(
-          Transfer.t() | nil,
-          [String.t()],
-          (String.t() -> {:ok, transfer_step()} | {:error, term()})
-        ) :: [map()]
-  def build_transfers(first_transfer, first_stop_ids, fetch_fn) do
-    do_build_transfers(first_transfer, MapSet.new([first_stop_ids]), fetch_fn, @max_transfers)
-  end
-
-  defp do_build_transfers(nil, _seen_stop_lists, _fetch_fn, _remaining), do: []
-
-  defp do_build_transfers(_transfer, _seen_stop_lists, _fetch_fn, 0), do: []
-
-  defp do_build_transfers(
-         %Transfer{to_trip_id: to_trip_id, to_stop_id: to_stop_id},
-         seen_stop_lists,
-         fetch_fn,
-         remaining
-       ) do
-    case fetch_fn.(to_trip_id) do
-      {:ok, step} ->
-        transfer = Map.merge(%{trip: step.trip, transfer_stop_id: to_stop_id}, step.payload)
-
-        rest =
-          if MapSet.member?(seen_stop_lists, step.stop_ids) do
-            []
-          else
-            do_build_transfers(
-              step.next_transfer,
-              MapSet.put(seen_stop_lists, step.stop_ids),
-              fetch_fn,
-              remaining - 1
-            )
-          end
-
-        [transfer | rest]
-
-      {:error, reason} ->
-        Logger.warning(
-          "#{__MODULE__} transfer trip fetch failed trip_id=#{to_trip_id} reason=#{inspect(reason)}"
-        )
-
-        []
     end
   end
 
