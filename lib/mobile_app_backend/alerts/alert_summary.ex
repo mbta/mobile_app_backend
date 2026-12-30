@@ -276,7 +276,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
 
   def alert_location(%Alert{effect: effect} = alert, stop_id, direction_id, patterns, global)
       when effect in [:parking_closure, :parking_issue] do
-    facility_location(alert, stop_id, patterns, global) ||
+    facility_location(alert, stop_id, global) ||
       parking_stop_location(alert, stop_id, direction_id, patterns, global)
   end
 
@@ -284,35 +284,17 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
     stop_location(alert, stop_id, direction_id, patterns, global)
   end
 
-  @spec facility_location(
-          Alert.t(),
-          Stop.id() | nil,
-          [RoutePattern.t()],
-          GlobalDataCache.data()
-        ) :: Location.SingleFacility.t() | nil
-  defp facility_location(alert, stop_id, patterns, global) do
-    route_ids = patterns |> Enum.map(& &1.route_id) |> Enum.uniq()
-    facility_entities = Enum.reject(alert.informed_entity, &is_nil(&1.facility))
-
-    stop_entities =
-      Enum.filter(facility_entities, fn %{stop: entity_stop_id} ->
-        not is_nil(entity_stop_id) and
-          Stop.parent_id_if_exists(entity_stop_id, global.stops) == stop_id
-      end)
-
-    # Sometimes the combination doesn't include a stop with an affected
-    # facility, so it needs to fall back to the route
-    entities =
-      if stop_entities == [] do
-        Enum.filter(facility_entities, fn entity ->
-          Enum.any?(route_ids, &Alert.InformedEntity.route?(entity, &1))
-        end)
-      else
-        stop_entities
-      end
+  @spec facility_location(Alert.t(), Stop.id() | nil, GlobalDataCache.data()) ::
+          Location.SingleFacility.t() | nil
+  defp facility_location(alert, stop_id, global) do
+    facility_ids =
+      alert.informed_entity
+      |> Enum.filter(&(not is_nil(&1.facility) and entity_at_stop?(&1, stop_id, global)))
+      |> Enum.map(& &1.facility)
+      |> Enum.uniq()
 
     # If there are several facilities, we can't tell which one to name, so use the stop instead
-    with [facility_id] <- entities |> Enum.map(& &1.facility) |> Enum.uniq(),
+    with [facility_id] <- facility_ids,
          %{long_name: long_name} when not is_nil(long_name) <- global.facilities[facility_id] do
       %Location.SingleFacility{facility_name: long_name}
     else
@@ -328,15 +310,25 @@ defmodule MobileAppBackend.Alerts.AlertSummary do
           GlobalDataCache.data()
         ) :: Location.t()
   defp parking_stop_location(alert, stop_id, direction_id, patterns, global) do
-    if stop_affected?(alert, stop_id, patterns, global) do
+    if stop_listed?(alert, stop_id, global) and Map.has_key?(global.stops, stop_id) do
       %Location.SingleStop{stop_name: global.stops[stop_id].name}
     else
       case stop_location(alert, stop_id, direction_id, patterns, global) do
         %Location.SingleStop{} = location -> location
-        _ -> %Location.Omit{reason: :multiple_stops_for_parking}
+        _ -> %Location.Omit{reason: :stop_not_listed_for_parking}
       end
     end
   end
+
+  # Parking belongs to the station, so it doesn't matter which routes the alert lists there
+  defp stop_listed?(alert, stop_id, global) do
+    Enum.any?(alert.informed_entity, &entity_at_stop?(&1, stop_id, global))
+  end
+
+  defp entity_at_stop?(%Alert.InformedEntity{stop: nil}, _stop_id, _global), do: false
+
+  defp entity_at_stop?(%Alert.InformedEntity{stop: entity_stop_id}, stop_id, global),
+    do: Stop.parent_id_if_exists(entity_stop_id, global.stops) == stop_id
 
   defp stop_location(alert, stop_id, direction_id, [], _global) do
     # Seen on ferry patterns, no patterns match provided because they are all in the same direction

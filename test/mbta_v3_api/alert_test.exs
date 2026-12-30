@@ -1188,4 +1188,15 @@ defmodule MBTAV3API.AlertTest do
       refute Alert.marked_as_should_notify?(alert)
     end
   end
+
+  describe "shown_downstream?/1" do
+    test "returns false for parking alerts" do
+      refute Alert.shown_downstream?(build(:alert, effect: :parking_closure))
+      refute Alert.shown_downstream?(build(:alert, effect: :parking_issue))
+    end
+
+    test "returns true for other alerts" do
+      assert Alert.shown_downstream?(build(:alert, effect: :suspension))
+    end
+  end
 end
