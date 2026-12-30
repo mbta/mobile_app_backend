@@ -13,6 +13,8 @@ defmodule MobileAppBackend.GlobalDataCache do
   @type key :: term()
 
   @type data :: %{
+          # every stop, including entrances and nodes; only for server use, not sent to the frontend
+          all_stops: Object.stop_map(),
           facilities: Object.facility_map(),
           lines: Object.line_map(),
           pattern_ids_by_stop: %{
@@ -156,6 +158,9 @@ defmodule MobileAppBackend.GlobalDataCache.Impl do
 
   @spec update_data(GlobalDataCache.key()) :: GlobalDataCache.data()
   defp update_data(key) do
+    # slow enough to be worth loading alongside everything else
+    all_stops_task = Task.async(&fetch_all_stops/0)
+
     stops = fetch_stops()
     facilities = fetch_facilities()
 
@@ -168,6 +173,8 @@ defmodule MobileAppBackend.GlobalDataCache.Impl do
     } = fetch_route_patterns()
 
     data = %{
+      # the request has its own timeout
+      all_stops: Task.await(all_stops_task, :infinity),
       facilities: facilities,
       lines: lines,
       pattern_ids_by_stop: pattern_ids_by_stop,
@@ -192,6 +199,13 @@ defmodule MobileAppBackend.GlobalDataCache.Impl do
         ],
         include: [:child_stops, :connecting_stops, :parent_station]
       )
+
+    Map.new(stops, &{&1.id, &1})
+  end
+
+  @spec fetch_all_stops() :: JsonApi.Object.stop_map()
+  defp fetch_all_stops do
+    {:ok, %{data: stops}} = Repository.stops(include: [:child_stops])
 
     Map.new(stops, &{&1.id, &1})
   end

@@ -142,13 +142,12 @@ defmodule MobileAppBackend.Alerts.WithSummaryPubSubTest do
       |> stub(:default_key, fn -> :default_key end)
       |> stub(:get_data, fn _ ->
         %{
+          all_stops: %{},
           routes: %{route.id => route},
           route_patterns: %{route_pattern.id => route_pattern},
           trips: %{trip.id => trip}
         }
       end)
-
-      RepositoryMock |> stub(:stops, fn _, _ -> {:ok, %{data: []}} end)
 
       WithSummaryPubSub.subscribe(ets_table: state.last_dispatched_table_name)
 
@@ -227,13 +226,12 @@ defmodule MobileAppBackend.Alerts.WithSummaryPubSubTest do
       |> stub(:default_key, fn -> :default_key end)
       |> stub(:get_data, fn _ ->
         %{
+          all_stops: %{},
           routes: %{route.id => route},
           route_patterns: %{route_pattern.id => route_pattern},
           trips: %{trip.id => trip}
         }
       end)
-
-      RepositoryMock |> stub(:stops, fn _, _ -> {:ok, %{data: []}} end)
 
       WithSummaryPubSub.subscribe(ets_table: state.last_dispatched_table_name)
 
@@ -300,13 +298,12 @@ defmodule MobileAppBackend.Alerts.WithSummaryPubSubTest do
       |> stub(:default_key, fn -> :default_key end)
       |> stub(:get_data, fn _ ->
         %{
+          all_stops: %{},
           routes: %{route.id => route},
           route_patterns: %{route_pattern.id => route_pattern},
           trips: %{trip.id => trip}
         }
       end)
-
-      RepositoryMock |> stub(:stops, fn _, _ -> {:ok, %{data: []}} end)
 
       WithSummaryPubSub.handle_info(:broadcast, state)
 
@@ -363,13 +360,12 @@ defmodule MobileAppBackend.Alerts.WithSummaryPubSubTest do
       |> stub(:default_key, fn -> :default_key end)
       |> stub(:get_data, fn _ ->
         %{
+          all_stops: %{},
           routes: %{route.id => route},
           route_patterns: %{route_pattern.id => route_pattern},
           trips: %{trip.id => trip}
         }
       end)
-
-      RepositoryMock |> stub(:stops, fn _, _ -> {:ok, %{data: []}} end)
 
       WithSummaryPubSub.subscribe(ets_table: state.last_dispatched_table_name)
 

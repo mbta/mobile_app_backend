@@ -1,7 +1,6 @@
 defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
   require Logger
   alias MBTAV3API.Alert
-  alias MBTAV3API.Repository
   alias MBTAV3API.Route
   alias MBTAV3API.RoutePattern
   alias MBTAV3API.Schedule
@@ -87,8 +86,7 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
     {schedules, trips} =
       AlertUtil.fetch_schedules_for_alert(alert, at_time)
 
-    # The global stops don't include all child stops, so we need to fetch them separately
-    stops = fetch_all_stops()
+    stops = global.all_stops
 
     combinations = relevant_combinations(alert, {stops, trips, global})
 
@@ -344,13 +342,6 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
           }
         ]
     end
-  end
-
-  defp fetch_all_stops do
-    {:ok, %{data: stops}} =
-      Repository.stops(include: [:child_stops])
-
-    Map.new(stops, &{&1.id, &1})
   end
 
   @spec resolve_stop_id(

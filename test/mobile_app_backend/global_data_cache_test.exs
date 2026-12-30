@@ -22,6 +22,7 @@ defmodule MobileAppBackend.GlobalDataCacheTest do
     retrieved_data = GlobalDataCache.get_data(cache_key)
 
     assert %{
+             all_stops: all_stops,
              lines: lines,
              pattern_ids_by_stop: pattern_ids,
              routes: routes,
@@ -30,6 +31,9 @@ defmodule MobileAppBackend.GlobalDataCacheTest do
              trips: trips,
              stop_blocklist: ["1234"]
            } = retrieved_data
+
+    assert %{id: "place-pktrm"} = all_stops["place-pktrm"]
+    assert map_size(all_stops) > map_size(stops)
 
     park_st_station = stops["place-pktrm"]
 
@@ -110,7 +114,7 @@ defmodule MobileAppBackend.GlobalDataCacheTest do
     pick_drop = %MBTAV3API.Facility{id: "pick_drop_1", type: :pick_drop}
 
     RepositoryMock
-    |> expect(:stops, fn _, _ -> {:ok, %{data: []}} end)
+    |> expect(:stops, 2, fn _, _ -> {:ok, %{data: []}} end)
     |> expect(:facilities, fn params, _ ->
       assert [filter: [type: [:elevator, :parking_area, :pick_drop]]] = params
       {:ok, %{data: [elevator, parking_area, pick_drop]}}
