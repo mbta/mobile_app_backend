@@ -1,4 +1,5 @@
 defmodule MBTAV3API.RoutePattern do
+  require Logger
   alias MBTAV3API.{Line, Route, Trip}
   alias MobileAppBackend.GlobalDataCache
   use MBTAV3API.JsonApi.Object
@@ -186,7 +187,17 @@ defmodule MBTAV3API.RoutePattern do
       else
         _ -> []
       end
-      |> Enum.any?(&(&1 == stop_id or &1 in global.stops[stop_id].child_stop_ids))
+      |> Enum.any?(fn stop ->
+        stop == stop_id or
+          case global.stops[stop_id] do
+            nil ->
+              Logger.warning("RoutePattern: stop_id not found in global data: stop_id=#{stop_id}")
+              false
+
+            stop_obj ->
+              stop in (stop_obj.child_stop_ids || [])
+          end
+      end)
   end
 
   defp match_pattern_direction?(%__MODULE__{direction_id: pattern_direction_id}, direction_id) do
