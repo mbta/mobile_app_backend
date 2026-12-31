@@ -57,7 +57,7 @@ defmodule MobileAppBackend.Alerts.AlertSummary.Location do
   defmodule Omit do
     @type omit_reason ::
             :multiple_stops_for_bus
-            | :multiple_stops_for_parking
+            | :stop_not_listed_for_parking
             | :combine_affected_stops_differ
             | :combine_unknown
             | :combination_with_no_route_patterns

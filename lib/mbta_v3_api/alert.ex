@@ -249,6 +249,15 @@ defmodule MBTAV3API.Alert do
     next_period(alert, now) != nil
   end
 
+  @doc """
+  Whether the alert should also be displayed at stops downstream of the ones it affects.
+  Parking alerts only matter at the station with the affected facility.
+  """
+  @spec shown_downstream?(t()) :: boolean()
+  def shown_downstream?(%__MODULE__{effect: effect}) do
+    effect not in [:parking_closure, :parking_issue]
+  end
+
   @spec all_clear?(t()) :: boolean()
   def all_clear?(alert) do
     not is_nil(alert.closed_timestamp) and

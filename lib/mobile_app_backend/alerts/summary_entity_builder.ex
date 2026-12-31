@@ -17,7 +17,7 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
   defmodule Combination do
     @moduledoc "specific parameters for an individual summary"
     @type t :: %__MODULE__{
-            route: Route.id(),
+            route: Route.id() | nil,
             stop: Stop.id() | nil,
             direction: 0 | 1,
             trip: Trip.id() | nil,
@@ -30,8 +30,9 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
   @doc """
   Given a list of alerts and global data, produces a list of summary entities keyed by alert id.
 
-  Includes summaries for stops that are not directly affected, so that the frontend can correctly
-  display downstream alerts where needed.
+  For alerts that are shown downstream, includes summaries for stops that are not directly
+  affected, so that the frontend can correctly display downstream alerts where needed. Other alerts,
+  such as parking alerts, only get summaries for the affected stops.
   Note that summary entities may match routes/stops/directions/trips where the alert itself
   should not be displayed: the frontend will still decide whether or not to actually show the
   alert, and the summary entity only determines which summary text will be displayed.
@@ -178,11 +179,39 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilder do
         ) ::
           [Combination.t()]
   def relevant_combinations(alert, {all_child_stops, trips, global}) do
+    if not Alert.shown_downstream?(alert) and Enum.any?(alert.informed_entity, & &1.stop) do
+      affected_stop_combinations(alert, all_child_stops, global)
+    else
+      alert.informed_entity
+      |> Enum.flat_map(&expand_entity(&1, {all_child_stops, trips, global}))
+      |> Enum.uniq()
+      |> Enum.flat_map(&combinations_from_entity(&1, trips, global))
+      |> Enum.uniq()
+    end
+  end
+
+  # An alert that isn't shown downstream only needs one combination for each affected parent stop,
+  # which covers every route and direction there
+  defp affected_stop_combinations(alert, all_child_stops, global) do
     alert.informed_entity
-    |> Enum.flat_map(&expand_entity(&1, {all_child_stops, trips, global}))
-    |> Enum.uniq()
-    |> Enum.flat_map(&combinations_from_entity(&1, trips, global))
-    |> Enum.uniq()
+    |> Enum.reject(&is_nil(&1.stop))
+    |> Enum.group_by(&Stop.parent_id_if_exists(&1.stop, all_child_stops))
+    |> Enum.map(fn {stop_id, informed_entity} ->
+      patterns =
+        informed_entity
+        |> Enum.map(& &1.route)
+        |> Enum.uniq()
+        |> Enum.flat_map(&RoutePattern.get_relevant_patterns(&1, nil, nil, global))
+
+      %Combination{
+        route: nil,
+        stop: stop_id,
+        # summaries for a listed stop don't depend on direction and dedup_summaries clears it
+        direction: 0,
+        trip: nil,
+        patterns: patterns
+      }
+    end)
   end
 
   @spec expand_entity(

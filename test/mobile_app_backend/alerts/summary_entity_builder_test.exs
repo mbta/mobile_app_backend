@@ -26,6 +26,28 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
   setup :set_mox_from_context
 
   describe "build_all/4" do
+    test "parking summaries name each affected stop" do
+      now = DateTime.now!("America/New_York")
+      global = GlobalDataCache.get_data()
+
+      alert =
+        build(:alert,
+          effect: :parking_closure,
+          informed_entity: [
+            %InformedEntity{route: "Red", stop: "place-qamnl"},
+            %InformedEntity{route: "Red", stop: "place-qnctr"}
+          ]
+        )
+
+      entities =
+        SummaryEntityBuilder.build_all([alert], now, "en", global, :notification)[alert.id]
+
+      assert [
+               {"place-qamnl", "Parking closed at Quincy Adams" <> _},
+               {"place-qnctr", "Parking closed at Quincy Center" <> _}
+             ] = entities |> Enum.map(&{&1.stop_id, &1.summary}) |> Enum.sort()
+    end
+
     test "build basic alert" do
       now = DateTime.now!("America/New_York")
       route_id = "Red"
@@ -844,6 +866,30 @@ defmodule MobileAppBackend.Alerts.SummaryEntityBuilderTest do
       assert SummaryEntityBuilder.relevant_combinations(alert, {%{}, %{trip.id => trip}, global})
              |> Enum.sort_by(&{&1.route, &1.stop, &1.direction, &1.trip}) ==
                expected_combinations
+    end
+
+    test "creates one combination for each affected parent stop for parking alerts" do
+      global = GlobalDataCache.get_data()
+
+      alert =
+        build(:alert,
+          effect: :parking_closure,
+          informed_entity: [
+            # child stop of Wollaston
+            %InformedEntity{route: "Red", stop: "70099"},
+            %InformedEntity{route: "Red", stop: "place-qnctr"}
+          ]
+        )
+
+      {:ok, %{data: stops}} = MBTAV3API.Repository.stops(include: [:child_stops])
+      all_stops = Map.new(stops, &{&1.id, &1})
+
+      combinations = SummaryEntityBuilder.relevant_combinations(alert, {all_stops, %{}, global})
+
+      assert combinations |> Enum.map(&{&1.route, &1.stop, &1.direction}) |> Enum.sort() == [
+               {nil, "place-qnctr", 0},
+               {nil, "place-wlsta", 0}
+             ]
     end
 
     test "creates a combination for every route with a route_type entity" do

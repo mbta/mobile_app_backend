@@ -402,7 +402,7 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
         assert location.(effect, "C") == %AlertSummary.Location.SingleStop{stop_name: "C"}
 
         assert location.(effect, "A") == %AlertSummary.Location.Omit{
-                 reason: :multiple_stops_for_parking
+                 reason: :stop_not_listed_for_parking
                }
       end
 
@@ -411,6 +411,56 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
                start_stop_name: "B",
                end_stop_name: "C"
              }
+    end
+
+    test "parking alerts name a listed stop even if they list other routes there" do
+      stop = build(:stop, id: "station", name: "Ayer")
+      route = build(:route, type: :heavy_rail)
+      pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+      global = %{routes: %{route.id => route}, stops: %{stop.id => stop}, facilities: %{}}
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          informed_entity:
+            for facility_id <- ["first lot", "second lot"] do
+              %Alert.InformedEntity{route: "other", stop: stop.id, facility: facility_id}
+            end
+        )
+
+      assert AlertSummary.alert_location(alert, stop.id, 0, [pattern], global) ==
+               %AlertSummary.Location.SingleStop{stop_name: "Ayer"}
+    end
+
+    test "parking alerts never borrow another listed stop's facility" do
+      route = build(:route)
+      pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
+
+      stops =
+        Map.new(["first", "second"], &{&1, build(:stop, id: &1, name: String.capitalize(&1))})
+
+      global = %{
+        routes: %{route.id => route},
+        stops: stops,
+        facilities: %{
+          "lot" => %MBTAV3API.Facility{id: "lot", long_name: "Second Lot", type: :parking_area}
+        }
+      }
+
+      alert =
+        build(:alert,
+          effect: :parking_issue,
+          informed_entity: [
+            %Alert.InformedEntity{route: route.id, stop: "first"},
+            %Alert.InformedEntity{route: route.id, stop: "second", facility: "lot"}
+          ]
+        )
+
+      assert AlertSummary.alert_location(alert, "first", 0, [pattern], global) ==
+               %AlertSummary.Location.SingleStop{stop_name: "First"}
+
+      assert AlertSummary.alert_location(alert, "second", 0, [pattern], global) ==
+               %AlertSummary.Location.SingleFacility{facility_name: "Second Lot"}
     end
 
     test "parking alerts name the facility when there are no patterns", %{summarize: summarize} do
@@ -463,38 +513,6 @@ defmodule MobileAppBackend.Alerts.AlertSummaryTest do
         )
 
       for {stop, name} <- [{"first", "First Lot"}, {"second", "Second Lot"}] do
-        assert AlertSummary.alert_location(alert, stop, 0, [pattern], global) ==
-                 %AlertSummary.Location.SingleFacility{facility_name: name}
-      end
-    end
-
-    test "parking alert summary falls back to the only facility on the route" do
-      lowell = build(:route, id: "CR-Lowell", type: :commuter_rail)
-      red = build(:route, id: "Red", type: :heavy_rail)
-
-      global = %{
-        routes: %{lowell.id => lowell, red.id => red},
-        stops: %{},
-        trips: %{},
-        facilities:
-          Map.new(["Woburn Lot", "Alewife Garage"], fn name ->
-            {name, %MBTAV3API.Facility{id: name, long_name: name, type: :parking_area}}
-          end)
-      }
-
-      alert =
-        build(:alert,
-          effect: :parking_issue,
-          informed_entity: [
-            %Alert.InformedEntity{route: lowell.id, stop: "woburn", facility: "Woburn Lot"},
-            %Alert.InformedEntity{route: red.id, stop: "alewife", facility: "Alewife Garage"}
-          ]
-        )
-
-      for {route, name} <- [{lowell, "Woburn Lot"}, {red, "Alewife Garage"}],
-          stop <- ["other", nil] do
-        pattern = build(:route_pattern, route_id: route.id, direction_id: 0)
-
         assert AlertSummary.alert_location(alert, stop, 0, [pattern], global) ==
                  %AlertSummary.Location.SingleFacility{facility_name: name}
       end
